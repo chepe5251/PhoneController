@@ -212,6 +212,19 @@ class ClaudeSessions:
         self._titles[key] = title
         return title
 
+    def title_for(self, transcript_path):
+        """Titulo de la sesion a partir de la ruta de su archivo (para avisos y permisos)."""
+        if not isinstance(transcript_path, str) or not transcript_path.endswith(".jsonl"):
+            return None
+        path = Path(transcript_path)
+        try:
+            path.resolve().relative_to(projects_dir().resolve())
+        except (ValueError, OSError):
+            return None
+        if not path.is_file():
+            return None
+        return self._find_title(path)
+
     def snapshot(self):
         with self._lock:
             return dict(self._result)

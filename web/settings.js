@@ -282,12 +282,39 @@
     $("pathsInfo").textContent = "Configuracion: " + st.config_path;
   }
 
+  function renderHooks(st) {
+    if (!st) return;
+    const lines = [];
+    if (st.error) lines.push('<span class="warn">' + esc(st.error) + "</span>");
+    else if (st.installed) lines.push('<span class="ok">● Conectado a Claude Code</span>');
+    else lines.push("<span>○ No conectado</span>");
+    if (st.others) lines.push('<span>Tienes ' + st.others + " hook(s) de permisos de otras herramientas; seguiran funcionando.</span>");
+    if (st.disabled) lines.push('<span class="warn">disableAllHooks esta activado en Claude Code: los hooks no se ejecutaran.</span>');
+    lines.push("<span>Archivo: " + esc(st.path) + "</span>");
+    $("hookStatus").innerHTML = lines.join("");
+    $("hookInstall").textContent = st.installed ? "Volver a conectar" : "Conectar con Claude Code";
+    $("hookUninstall").disabled = !st.installed;
+  }
+
+  async function hookAction(action) {
+    if (action === "install" && !confirm("Se anadiran tres hooks de PhoneController a la configuracion de Claude Code " +
+        "(se guarda una copia del archivo antes). Las sesiones abiertas pueden necesitar reiniciarse. ¿Continuar?")) return;
+    try {
+      const r = await api("/api/claude-hooks", { action: action });
+      renderHooks(r.hooks);
+      toast(action === "install" ? "Conectado a Claude Code" : "Desconectado de Claude Code");
+    } catch (e) { toast(e.message, true); }
+  }
+  $("hookInstall").addEventListener("click", () => hookAction("install"));
+  $("hookUninstall").addEventListener("click", () => hookAction("uninstall"));
+
   function fmtAge(s) { return s < 60 ? s + " s" : s < 3600 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h"; }
 
   async function refreshStatus() {
     try {
       const r = await api("/api/settings");
       renderStatus(r.status);
+      renderHooks(r.claude_hooks);
     } catch (e) { /* se reintenta */ }
   }
 
@@ -325,6 +352,7 @@
       bindFields();
       fillFields();
       renderStatus(r.status);
+      renderHooks(r.claude_hooks);
       $("main").hidden = false;
       setInterval(refreshStatus, 3000);
     } catch (e) {

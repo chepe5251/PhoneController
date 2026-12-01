@@ -35,6 +35,23 @@ if (Test-Path $configFile) {
     }
 }
 
+Step 'Desconectando Claude Code'
+$launcher = Join-Path $appDir 'launcher.pyw'
+$python = $null
+$pyLauncher = Get-Command py.exe -ErrorAction SilentlyContinue
+if ($pyLauncher) {
+    try { $python = (& $pyLauncher.Source -3 -c "import sys; print(sys.executable)" 2>$null).Trim() } catch { }
+}
+if (-not $python) {
+    $cmd = Get-Command python.exe -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -notlike '*\WindowsApps\*') { $python = $cmd.Source }
+}
+if ($python -and (Test-Path $launcher)) {
+    & $python -I $launcher claude-hooks uninstall | ForEach-Object { Write-Host "    $_" }
+} else {
+    Warn 'No se pudo comprobar Claude Code. Si lo conectaste, quita las entradas de claude_hook.py de ~/.claude/settings.json'
+}
+
 if ($Phone) {
     Step 'Limpiando el movil'
     $adb = (Get-Command adb.exe -ErrorAction SilentlyContinue).Source

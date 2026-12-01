@@ -56,6 +56,23 @@
     </div>
   </section>
 
+  <section class="card" id="secApprovals">
+    <h2>Permisos de Claude Code desde el movil</h2>
+    <p class="hint">Cuando Claude Code va a pedir permiso (ejecutar un comando, editar un archivo...), el aviso aparece en el movil
+      con todo el detalle y lo apruebas o deniegas desde ahi. Si el panel no esta a la vista, no respondes a tiempo o algo falla,
+      aparece el aviso normal en el PC: nunca se aprueba nada solo. "Permitir siempre" solo vale para esa sesion.</p>
+    <div class="notice">Con esto activado, quien tenga el movil desbloqueado y enchufado puede aprobar acciones de Claude Code.</div>
+    <div class="hook-status" id="hookStatus"></div>
+    <div class="row-actions">
+      <button class="btn primary" id="hookInstall">Conectar con Claude Code</button>
+      <button class="btn" id="hookUninstall">Desconectar</button>
+    </div>
+    <div class="grid2">
+      <label class="toggle"><input type="checkbox" data-path="approvals.enabled"><span><b>Aprobar desde el movil</b></span></label>
+      <label class="field"><span>Esperar la respuesta del movil (segundos)</span><input type="number" min="20" max="300" data-path="approvals.timeout" data-type="int"></label>
+    </div>
+  </section>
+
   <section class="card" id="secWeather">
     <h2>Clima</h2>
     <p class="hint">Usa Open-Meteo (sin cuenta). Solo se conecta si eliges una ciudad.</p>

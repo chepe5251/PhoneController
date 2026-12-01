@@ -1,12 +1,15 @@
 """El agente: reune monitor, audio, musica, Claude Code, clima, adb y acciones."""
 import logging
+import secrets
 import threading
 import time
 
-from . import __version__, catalog, clipboard, config as config_mod, keys, remote, screen, security
+from . import __version__, catalog, claude_setup, clipboard, config as config_mod, keys, remote, screen, security
 from . import weather as weather_mod
 from .actions import ActionError, ActionRunner
 from .adb import AdbBridge
+from .approvals import ApprovalCenter
+from .events import EventBus
 from .audio import AudioController
 from .claude import ClaudeSessions
 from .media import NowPlaying
@@ -34,6 +37,10 @@ class Agent:
         self.actions = ActionRunner(config, self.audio)
         self._panel_seen = 0.0
         self.adb = AdbBridge(config, lambda: self._panel_seen)
+        self.boot = secrets.token_hex(4)
+        self.events = EventBus()
+        self.approvals = ApprovalCenter(config, self.events, lambda: self._panel_seen, self.claude.title_for)
+        self._hooks = claude_setup.status()
         self._audio_state = {"volume": None, "muted": None, "mic_muted": None}
         self._audio_lock = threading.Lock()
         self._stop = threading.Event()
@@ -64,8 +71,15 @@ class Agent:
         self.shutdown_event.set()
 
     def _audio_loop(self):
+        tick = 0
         while not self._stop.is_set():
             self._refresh_audio()
+            if tick % 30 == 0:
+                try:
+                    self._hooks = claude_setup.status()
+                except Exception:  # noqa: BLE001
+                    log.exception("no se pudo leer el estado de los hooks de Claude Code")
+            tick += 1
             self._stop.wait(1.0)
 
     def _refresh_audio(self):
@@ -81,13 +95,20 @@ class Agent:
         self._panel_seen = time.time()
 
     # -- estado -------------------------------------------------------------------
-    def snapshot(self):
+    def snapshot(self, after=-1):
         sysinfo = self.monitor.snapshot()
         adb = self.adb.status()
         with self._audio_lock:
             audio = dict(self._audio_state)
         return {
             "version": __version__,
+            "boot": self.boot,
+            "events_last": self.events.last_id(),
+            "events": self.events.since(after) if after >= 0 else [],
+            "approvals": self.approvals.pending(),
+            "approvals_history": self.approvals.history()[:8],
+            "claude_hooks": bool(self._hooks.get("installed")),
+            "approvals_on": self.approvals.enabled(),
             "t": int(time.time() * 1000),
             "host": sysinfo.get("host"),
             "system": {k: sysinfo.get(k) for k in SYSTEM_KEYS},
@@ -144,6 +165,50 @@ class Agent:
         self._refresh_audio()
         with self._audio_lock:
             return True, dict(self._audio_state)
+
+    # -- Claude Code (hooks) ----------------------------------------------------------------
+    NOTIFY_TEXT = {
+        "idle_prompt": ("Claude te espera", "Termino y espera tu respuesta", "info"),
+        "permission_prompt": ("Claude pide permiso en el PC", "Respondelo en el PC", "warning"),
+        "agent_needs_input": ("Claude te pregunta algo", "Necesita que respondas en el PC", "warning"),
+        "elicitation_dialog": ("Claude te pregunta algo", "Necesita que respondas en el PC", "warning"),
+        "elicitation_url_dialog": ("Claude te pide abrir un enlace", "Respondelo en el PC", "warning"),
+    }
+
+    def hook_permission(self, body):
+        return self.approvals.submit(body)
+
+    def hook_event(self, body):
+        mode = body.get("mode")
+        session = self.claude.title_for(body.get("transcript_path")) or "Claude Code"
+        if mode == "stop":
+            self.events.emit("claude", "Claude termino", session, level="success", state="waiting")
+        elif mode == "notify":
+            text = self.NOTIFY_TEXT.get(body.get("notification_type"))
+            if text:
+                self.events.emit("claude", text[0], f"{session} · {text[1]}", level=text[2], state="attention")
+        return True
+
+    def approval_decide(self, body, device=""):
+        try:
+            outcome = self.approvals.decide(str(body.get("id", "")), body.get("action"), body.get("message") or "",
+                                            device=device)
+        except ValueError as exc:
+            return False, str(exc)
+        return True, outcome
+
+    def claude_hooks(self, action):
+        try:
+            if action == "install":
+                self._hooks = claude_setup.install()
+            elif action == "uninstall":
+                self._hooks = claude_setup.uninstall()
+            else:
+                self._hooks = claude_setup.status()
+        except claude_setup.SetupError as exc:
+            return False, str(exc)
+        log.info("hooks de Claude Code: %s", "conectados" if self._hooks.get("installed") else "desconectados")
+        return True, self._hooks
 
     # -- mando, pantalla y portapapeles ---------------------------------------------------
     def feature(self, name):
@@ -223,6 +288,7 @@ class Agent:
                 "types": list(catalog.SHORTCUT_TYPES),
             },
             "status": self.status(),
+            "claude_hooks": self._hooks,
         }
 
     def status(self):

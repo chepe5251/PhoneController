@@ -204,6 +204,7 @@
       <header class="page-head">
         <span class="ph-icon" data-icon="sparkle"></span>
         <div><h2>Claude Code</h2><p id="claudeSummary">Buscando sesiones…</p></div>
+        <span class="ap-status" id="apStatus"></span>
       </header>
       <div class="sessions" id="sessions"></div>
     </section>
@@ -255,6 +256,34 @@
     <i class="spinner"></i>
   </div>
 </div>
+<div class="approval" id="approval" hidden role="dialog" aria-modal="true" aria-labelledby="apTitle">
+  <div class="ap-card">
+    <div class="ap-head">
+      <span class="ap-icon" data-icon="sparkle"></span>
+      <div class="ap-titles"><b id="apTitle">Claude pide permiso</b><span id="apSession"></span></div>
+      <span class="ap-count" id="apCount"></span>
+    </div>
+    <div class="ap-timer"><i id="apTimer"></i></div>
+    <div class="ap-body" id="apBody"></div>
+    <div class="ap-side">
+      <div class="ap-note" id="apNote" hidden></div>
+      <div class="ap-actions">
+        <button class="ap-btn deny" id="apDeny">Denegar</button>
+        <button class="ap-btn allow" id="apAllow">Permitir</button>
+      </div>
+      <button class="ap-link" id="apAlways" hidden>Permitir siempre en esta sesion<small id="apRule"></small></button>
+      <div class="ap-reason" id="apReasonBox" hidden>
+        <input id="apReason" type="text" maxlength="500" placeholder="Motivo para Claude (opcional)" enterkeyhint="send">
+        <button class="ap-btn deny small" id="apReasonSend">Denegar</button>
+      </div>
+      <div class="ap-more">
+        <button class="ap-link" id="apWhy">Denegar con motivo</button>
+        <button class="ap-link" id="apPc">Responder en el PC</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="banners" id="banners" aria-live="polite"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/icons.js"></script>

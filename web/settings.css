@@ -69,6 +69,10 @@ input[type=range] { accent-color: var(--acc); }
 .device.bad .ic { color: var(--warn); }
 .notice { padding: 10px 12px; border-radius: 12px; background: rgba(251, 191, 36, .08); border: 1px solid rgba(251, 191, 36, .25); color: #f6d38b; font-size: 13px; }
 
+.hook-status { display: flex; flex-direction: column; gap: 4px; margin: 12px 0 4px; font-size: 13px; color: var(--mute); }
+.hook-status b { color: var(--fg); }
+.hook-status .ok { color: var(--ok); }
+.hook-status .warn { color: var(--warn); }
 .shortcut-list { display: flex; flex-direction: column; gap: 8px; }
 .sc-row {
   display: grid; grid-template-columns: 52px minmax(120px, 1fr) 130px minmax(160px, 1.6fr) auto; gap: 8px; align-items: start;

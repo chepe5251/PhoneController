@@ -219,6 +219,26 @@ def cmd_stop(args):
     return 1
 
 
+def cmd_claude_hooks(args):
+    from . import claude_setup
+    try:
+        if args.action == "install":
+            st = claude_setup.install()
+        elif args.action == "uninstall":
+            st = claude_setup.uninstall()
+        else:
+            st = claude_setup.status()
+    except claude_setup.SetupError as exc:
+        print(f"error: {exc}")
+        return 1
+    print(f"Claude Code ({st['path']}): {'conectado' if st['installed'] else 'no conectado'}")
+    if st.get("others"):
+        print(f"  aviso: hay {st['others']} hook(s) PermissionRequest de otras herramientas")
+    if st.get("disabled"):
+        print("  aviso: disableAllHooks esta activado en settings.json")
+    return 0
+
+
 def cmd_make_icon(args):
     with open(args.path, "wb") as fh:
         fh.write(icons.make_ico())
@@ -241,12 +261,15 @@ def main(argv=None):
     sub.add_parser("stop", help="detiene el agente", parents=[common])
     icon = sub.add_parser("make-icon", help="genera el icono .ico", parents=[common])
     icon.add_argument("path")
+    hooks = sub.add_parser("claude-hooks", help="conecta o desconecta Claude Code", parents=[common])
+    hooks.add_argument("action", choices=("install", "uninstall", "status"))
     args = parser.parse_args(argv)
     if not args.command:
         args.command, args.port = "run", None
     setup_logging(args.verbose)
     handlers = {"run": cmd_run, "settings": cmd_settings, "open-phone": cmd_open_phone,
-                "status": cmd_status, "stop": cmd_stop, "make-icon": cmd_make_icon}
+                "status": cmd_status, "stop": cmd_stop, "make-icon": cmd_make_icon,
+                "claude-hooks": cmd_claude_hooks}
     try:
         return handlers[args.command](args)
     except Exception:  # noqa: BLE001

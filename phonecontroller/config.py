@@ -40,6 +40,7 @@ DEFAULTS = {
     "weather": {"enabled": False, "name": "", "latitude": None, "longitude": None, "units": "celsius"},
     "claude": {"enabled": True, "recent_minutes": 60},
     "features": {"remote": True, "screen": True, "clipboard": True, "usage": True, "claude_alerts": True},
+    "approvals": {"enabled": False, "timeout": 90},
     "panel": {
         "night_dim": True, "dim_start": "23:00", "dim_end": "07:00", "dim_level": 60,
         "pixel_shift": True, "clock_seconds": False,
@@ -197,6 +198,11 @@ def validate_section(section, value, current):
             out["enabled"] = _bool(value["enabled"], "claude.activado")
         if "recent_minutes" in value:
             out["recent_minutes"] = _int(value["recent_minutes"], "claude.minutos", 5, 1440)
+    elif section == "approvals":
+        if "enabled" in value:
+            out["enabled"] = _bool(value["enabled"], "aprobaciones.activado")
+        if "timeout" in value:
+            out["timeout"] = _int(value["timeout"], "aprobaciones.espera", 20, 300)
     elif section == "features":
         for key in ("remote", "screen", "clipboard", "usage", "claude_alerts"):
             if key in value:
@@ -233,7 +239,7 @@ def _merge(defaults, data):
 
 
 class Config:
-    SECTIONS = ("adb", "weather", "claude", "features", "panel", "shortcuts")
+    SECTIONS = ("adb", "weather", "claude", "features", "approvals", "panel", "shortcuts")
 
     def __init__(self, path=None):
         self.path = path or paths.config_file()
@@ -262,7 +268,7 @@ class Config:
         except ValidationError as exc:
             log.error("accesos directos no validos (%s); se usan los de fabrica", exc)
             data["shortcuts"] = validate_shortcuts(DEFAULT_SHORTCUTS)
-        for section in ("adb", "weather", "claude", "features", "panel"):
+        for section in ("adb", "weather", "claude", "features", "approvals", "panel"):
             try:
                 data[section] = validate_section(section, data[section], DEFAULTS[section])
             except ValidationError as exc:
@@ -272,7 +278,7 @@ class Config:
             data["port"] = _int(data.get("port", DEFAULT_PORT), "port", 1024, 65535)
         except ValidationError:
             data["port"] = DEFAULT_PORT
-        for key in ("panel_token", "admin_token"):
+        for key in ("panel_token", "admin_token", "hook_token"):
             token = data.get(key)
             if not isinstance(token, str) or len(token) < 24:
                 data[key] = secrets.token_urlsafe(32)
@@ -300,6 +306,10 @@ class Config:
     @property
     def admin_token(self):
         return self.data["admin_token"]
+
+    @property
+    def hook_token(self):
+        return self.data["hook_token"]
 
     def section(self, name):
         with self._lock:

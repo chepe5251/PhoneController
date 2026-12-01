@@ -15,6 +15,8 @@
   let clockOffset = 0;   // hora del PC - hora del movil (ms)
   let failures = 0;
   let current = 0;
+  let eventsAfter = -1;  // ultimo aviso recibido (-1 = todavia no se sabe)
+  let bootId = null;     // cambia cuando el agente se reinicia
 
   // ---------------------------------------------------------------- utilidades
   const store = {
@@ -140,12 +142,20 @@
   async function poll() {
     let delay = 1000;
     try {
-      const s = await api("/api/state", { panel: true, timeout: 5000 });
+      const s = await api("/api/state?after=" + eventsAfter, { panel: true, timeout: 5000 });
       clockOffset = s.t - Date.now();
       state = s;
       failures = 0;
       sessionStorage.removeItem("pc.reloaded");
       setOffline(false);
+      if (s.boot !== bootId) {
+        // primera consulta o agente reiniciado: no repetir avisos antiguos
+        bootId = s.boot;
+        eventsAfter = s.events_last || 0;
+      } else if (s.events && s.events.length) {
+        eventsAfter = s.events[s.events.length - 1].id;
+        s.events.forEach(showEvent);
+      }
       render(s);
     } catch (e) {
       failures++;
@@ -167,7 +177,9 @@
     renderSystem(s);
     renderClaude(s);
     renderUsage(s);
-    claudeAlerts(s.claude || {}, s.features || {});
+    renderApprovals(s);
+    // Con los hooks conectados, los avisos de Claude llegan exactos como eventos
+    if (!s.claude_hooks) claudeAlerts(s.claude || {}, s.features || {});
     applyPanelSettings(s.panel || {});
   }
 
@@ -554,9 +566,20 @@
       summary = parts.join(" · ");
     }
     setText($("claudeSummary"), summary);
-    const sig = JSON.stringify(list.map((x) => [x.id, x.state, x.tool, x.title, x.branch, x.model, fmtAge(x.age)]));
+    const hist = s.approvals_history || [];
+    const sig = JSON.stringify([list.map((x) => [x.id, x.state, x.tool, x.title, x.branch, x.model, fmtAge(x.age)]),
+      hist.map((h) => [h.t, h.outcome])]);
     if (sig === sessionsSig) return;
     sessionsSig = sig;
+    const histHtml = hist.length ? '<div class="card ap-hist"><div class="card-head"><span>' + icon("check") +
+      "Permisos recientes</span><small>respondidos desde el movil o el PC</small></div>" +
+      hist.map((h) => {
+        const cls = /permitida/.test(h.outcome) ? "ok" : h.outcome === "denegada" ? "no" : "";
+        const when = new Date(h.t).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+        const from = h.device ? " desde el " + h.device : "";
+        return '<div class="ap-row"><span>' + esc(h.title) + " · " + esc(h.session) + '</span><span class="' + cls + '">' +
+          esc(h.outcome + from) + " · " + when + "</span></div>";
+      }).join("") + "</div>" : "";
     $("sessions").innerHTML = list.length ? list.map((x) => {
       const def = STATES[x.state] || STATES.idle;
       const label = x.state === "tool" ? "Usando " + (x.tool || "herramienta") : def[0];
@@ -571,10 +594,180 @@
         '<div class="sess-meta">' + meta.join("") + "</div>" +
         (hint ? '<div class="sess-hint">' + esc(hint) + "</div>" : "") +
         "</div>";
-    }).join("") : '<div class="empty">' + esc(summary) + "</div>";
+    }).join("") + histHtml : '<div class="empty">' + esc(summary) + "</div>" + histHtml;
   }
 
-  // ---------------------------------------------------------------- avisos de Claude
+  // ---------------------------------------------------------------- sonido
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      return;
+    }
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
+  }
+
+  function tone(freqs, gap, length, volume) {
+    if (!audioCtx) return;
+    try {
+      freqs.forEach((f, i) => {
+        const t = audioCtx.currentTime + i * gap;
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = "sine";
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(volume || 0.25, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+        o.connect(g).connect(audioCtx.destination);
+        o.start(t);
+        o.stop(t + length + 0.02);
+      });
+    } catch (e) { /* sin audio */ }
+  }
+
+  // ---------------------------------------------------------------- avisos (eventos)
+  const EVENT_ICON = { claude: "sparkle", process: "check", alert: "bolt", ring: "phone", file: "download" };
+
+  function showEvent(e) {
+    const f = (state && state.features) || {};
+    if (e.kind === "claude" && f.claude_alerts === false) return;
+    const box = $("banners");
+    const el = document.createElement("div");
+    el.className = "banner " + (e.kind === "claude" ? "claude" : esc(e.level || "info"));
+    el.innerHTML = '<span class="b-icon">' + icon(EVENT_ICON[e.kind] || "bell") + '</span><span class="b-text"><b>' +
+      esc(e.title) + "</b><span>" + esc(e.body || "") + "</span></span>";
+    const close = () => { el.classList.add("out"); setTimeout(() => el.remove(), 300); };
+    el.addEventListener("click", close);
+    box.prepend(el);
+    while (box.children.length > 4) box.lastChild.remove();
+    setTimeout(close, e.level === "danger" ? 12000 : 7000);
+    vibrate(e.level === "danger" || e.state === "attention" ? [220, 90, 220, 90, 220] : [120, 70, 120]);
+    tone(e.level === "success" ? [660, 880] : [880, 660], 0.16, 0.22, 0.18);
+    undimFor(30000);
+  }
+
+  // ---------------------------------------------------------------- permisos de Claude
+  let apCurrent = null;
+  let apReady = 0;
+  let apBuzz = null;
+  const apAcked = new Set();
+  let apBusy = false;
+
+  function apField(f) {
+    const label = "<label>" + esc(f.label) + "</label>";
+    if (f.kind === "code" || f.kind === "old" || f.kind === "new") {
+      const cls = f.kind === "code" ? "" : " " + f.kind;
+      return '<div class="ap-field">' + label + '<pre class="ap-code' + cls + '">' + esc(f.text) + "</pre></div>";
+    }
+    if (f.kind === "path") return '<div class="ap-field">' + label + '<div class="ap-path">' + esc(f.text) + "</div></div>";
+    return '<div class="ap-field">' + label + "<p>" + esc(f.text) + "</p></div>";
+  }
+
+  function renderApprovals(s) {
+    const list = s.approvals || [];
+    const status = $("apStatus");
+    status.classList.toggle("on", !!(s.claude_hooks && s.approvals_on));
+    setText(status, !s.claude_hooks ? "aprobaciones: sin conectar" : s.approvals_on ? "aprobaciones activas" : "aprobaciones desactivadas");
+    if (!list.length) { hideApproval(); return; }
+    // Confirmar al PC que este panel muestra las peticiones (solo si la pantalla esta visible)
+    if (document.visibilityState === "visible") {
+      list.forEach((x) => {
+        if (apAcked.has(x.id)) return;
+        apAcked.add(x.id);
+        api("/api/approval/ack", { body: { id: x.id } }).catch(() => apAcked.delete(x.id));
+      });
+    }
+    const cur = (apCurrent && list.find((x) => x.id === apCurrent.id)) || list[0];
+    if (!apCurrent || apCurrent.id !== cur.id) showApproval(cur);
+    else apCurrent = cur;
+    setText($("apCount"), list.length > 1 ? list.length + " pendientes" : "");
+    apTick();
+  }
+
+  function showApproval(req) {
+    apCurrent = req;
+    apBusy = false;
+    $("approval").hidden = false;
+    setText($("apTitle"), req.title);
+    setText($("apSession"), "Claude Code · " + req.session + (req.project && req.project !== req.session ? " · " + req.project : ""));
+    $("apBody").innerHTML = req.fields.map(apField).join("") || '<div class="ap-field"><p>Sin detalles</p></div>';
+    $("apBody").scrollTop = 0;
+    const note = $("apNote");
+    note.hidden = !req.truncated;
+    note.textContent = req.truncated ? "Es demasiado largo para revisarlo entero aqui. Puedes denegarlo o responder en el PC." : "";
+    const always = $("apAlways");
+    always.hidden = !req.rules.length;
+    setText($("apRule"), req.rules.join(", "));
+    $("apReasonBox").hidden = true;
+    $("apReason").value = "";
+    // Un instante sin botones activos: evita aprobar por un toque que iba a otra cosa
+    apReady = Date.now() + 800;
+    setApButtons(false);
+    setTimeout(() => setApButtons(true), 820);
+    vibrate([250, 100, 250]);
+    tone([740, 988, 1175], 0.13, 0.2, 0.25);
+    undimFor(60000);
+    clearInterval(apBuzz);
+    apBuzz = setInterval(() => { vibrate([180, 90, 180]); tone([988], 0, 0.18, 0.15); }, 15000);
+  }
+
+  function setApButtons(on) {
+    const truncated = apCurrent && apCurrent.truncated;
+    $("apAllow").disabled = !on || truncated;
+    $("apAlways").disabled = !on || truncated;
+    $("apDeny").disabled = !on;
+    $("apReasonSend").disabled = !on;
+    $("apPc").disabled = !on;
+    $("apWhy").disabled = !on;
+  }
+
+  function hideApproval() {
+    if ($("approval").hidden) return;
+    $("approval").hidden = true;
+    apCurrent = null;
+    clearInterval(apBuzz);
+  }
+
+  function apTick() {
+    if (!apCurrent) return;
+    const left = apCurrent.expires - (Date.now() + clockOffset);
+    const total = Math.max(1, apCurrent.expires - apCurrent.created);
+    $("apTimer").style.width = Math.max(0, Math.min(100, 100 * left / total)).toFixed(1) + "%";
+  }
+
+  async function apDecide(action, message) {
+    if (!apCurrent || apBusy || Date.now() < apReady) return;
+    apBusy = true;
+    setApButtons(false);
+    const req = apCurrent;
+    vibrate(20);
+    try {
+      const r = await api("/api/approval", { body: { id: req.id, action: action, message: message || "" } });
+      toast(r.message === "permitida" ? "✓ Permitido" : r.message === "denegada" ? "Denegado" : "✓ " + r.message);
+      if (state) state.approvals = (state.approvals || []).filter((x) => x.id !== req.id);
+      apCurrent = null;
+      renderApprovals(state || {});
+    } catch (e) {
+      toast(e.message, true);
+      apBusy = false;
+      setApButtons(true);
+    }
+  }
+
+  $("apAllow").addEventListener("click", () => apDecide("allow"));
+  $("apAlways").addEventListener("click", () => apDecide("always"));
+  $("apDeny").addEventListener("click", () => apDecide("deny"));
+  $("apPc").addEventListener("click", () => apDecide("pc"));
+  $("apWhy").addEventListener("click", () => {
+    $("apReasonBox").hidden = false;
+    $("apReason").focus();
+  });
+  $("apReasonSend").addEventListener("click", () => apDecide("deny", $("apReason").value));
+  $("apReason").addEventListener("keydown", (e) => { if (e.key === "Enter") apDecide("deny", $("apReason").value); });
+  setInterval(apTick, 1000);
+
+  // ---------------------------------------------------------------- avisos de Claude (sin hooks)
   let prevClaude = null;
 
   function claudeAlerts(c, features) {
@@ -945,7 +1138,6 @@
   // ---------------------------------------------------------------- ENFOQUE
   const focus = Object.assign({ kind: "focus", total: 25 * 60, remaining: 25 * 60, endAt: null, running: false, done: false },
     store.get("focus", {}));
-  let audioCtx = null;
 
   function saveFocus() { store.set("focus", { kind: focus.kind, total: focus.total, remaining: focus.remaining, endAt: focus.endAt, running: focus.running }); }
 
@@ -1015,9 +1207,7 @@
   }
 
   function focusToggle() {
-    if (!audioCtx) {
-      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioCtx = null; }
-    }
+    ensureAudio();
     if (focus.done) { focus.done = false; focus.remaining = focus.total; }
     if (focus.running) {
       focus.remaining = focusRemaining();
@@ -1044,6 +1234,11 @@
   // ---------------------------------------------------------------- ajustes del panel
   let panelCfg = {};
   let undimUntil = 0;
+
+  function undimFor(ms) {
+    undimUntil = Math.max(undimUntil, Date.now() + ms);
+    updateDim();
+  }
 
   function minutesOf(hhmm) {
     const m = /^(\d\d):(\d\d)$/.exec(hhmm || "");
@@ -1189,10 +1384,8 @@
   document.addEventListener("pointerdown", (e) => {
     // El aviso de instalacion necesita el gesto del usuario: no gastarlo en la pantalla completa
     if (!e.target.closest("#installChip")) enterFullscreen();
-    if (Date.now() > undimUntil && $("dim").style.opacity !== "0") {
-      undimUntil = Date.now() + 30000;
-      updateDim();
-    }
+    ensureAudio();  // Chrome solo deja sonar audio despues de un gesto del usuario
+    if (Date.now() > undimUntil && $("dim").style.opacity !== "0") undimFor(30000);
   }, { capture: true });
   document.addEventListener("fullscreenchange", updateChips);
   $("fsChip").addEventListener("click", enterFullscreen);

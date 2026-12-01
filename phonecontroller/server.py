@@ -12,6 +12,7 @@ from . import __version__, icons, paths, security
 log = logging.getLogger(__name__)
 
 MAX_BODY = 64 * 1024
+MAX_HOOK_BODY = 8 * 1024 * 1024
 
 # Lista cerrada de archivos: no se sirve nada fuera de esta tabla.
 STATIC = {
@@ -126,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status, message):
         self._json(status, {"ok": False, "error": message})
 
-    def _read_json(self):
+    def _read_json(self, limit=MAX_BODY):
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if ctype != "application/json":
             raise ValueError("se esperaba application/json")
@@ -134,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise ValueError("Content-Length no valido") from None
-        if length < 0 or length > MAX_BODY:
+        if length < 0 or length > limit:
             raise ValueError("cuerpo demasiado grande")
         raw = self.rfile.read(length) if length else b"{}"
         self._body_read = True
@@ -162,6 +163,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _is_panel(self):
         return security.token_equal(self._token(), self.agent.config.panel_token) or self._is_admin()
+
+    def _is_hook(self):
+        # Solo el token del hook: ni el panel ni la configuracion pueden hacerse pasar por Claude Code
+        return security.token_equal(self._token(), self.agent.config.hook_token)
 
     def _write_ok(self):
         if not security.origin_ok(self.headers, self.server.port):
@@ -200,7 +205,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error(403, "token no valido")
                 if self.headers.get("X-PC-Client") == "panel":
                     self.agent.mark_panel()
-                return self._json(200, self.agent.snapshot())
+                try:
+                    after = int(urllib.parse.parse_qs(url.query).get("after", ["-1"])[0])
+                except ValueError:
+                    after = -1
+                return self._json(200, self.agent.snapshot(after))
             if route == "/api/screen":
                 if not self._is_panel():
                     return self._error(403, "token no valido")
@@ -241,9 +250,30 @@ class Handler(BaseHTTPRequestHandler):
                 return
             route = urllib.parse.urlsplit(self.path).path
             try:
-                body = self._read_json()
+                # Las peticiones del hook pueden traer el contenido de un archivo entero
+                body = self._read_json(MAX_HOOK_BODY if route.startswith("/api/hook/") else MAX_BODY)
             except ValueError as exc:
                 return self._error(400, str(exc))
+            if route.startswith("/api/hook/"):
+                if not self._is_hook():
+                    return self._error(403, "token no valido")
+                if route == "/api/hook/permission":
+                    result = self.agent.hook_permission(body) or {"decision": None}
+                    return self._json(200, result)
+                if route == "/api/hook/event":
+                    self.agent.hook_event(body)
+                    return self._json(200, {"ok": True})
+                return self._error(404, "no existe")
+            if route in ("/api/approval", "/api/approval/ack"):
+                if not self._is_panel():
+                    return self._error(403, "token no valido")
+                if route == "/api/approval/ack":
+                    ok = self.agent.approvals.ack(str(body.get("id", "")))
+                    return self._json(200 if ok else 404, {"ok": ok})
+                ua = self.headers.get("User-Agent") or ""
+                device = "movil" if "Android" in ua or "iPhone" in ua else "PC" if "Windows" in ua else "navegador"
+                ok, msg = self.agent.approval_decide(body, device=device)
+                return self._json(200 if ok else 409, {"ok": ok, "message" if ok else "error": msg})
             if route == "/api/login":
                 session = self.agent.admin.redeem(body.get("code", ""))
                 if not session:
@@ -283,6 +313,9 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/phone/open":
                 ok, msg = self.agent.adb.open_panel()
                 return self._json(200 if ok else 400, {"ok": ok, "message" if ok else "error": msg})
+            if route == "/api/claude-hooks":
+                ok, result = self.agent.claude_hooks(body.get("action", "status"))
+                return self._json(200 if ok else 409, {"ok": ok, "hooks" if ok else "error": result})
             if route == "/api/test-action":
                 ok, msg = self.agent.test_shortcut(body)
                 return self._json(200 if ok else 400, {"ok": ok, "message" if ok else "error": msg})

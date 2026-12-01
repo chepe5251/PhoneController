@@ -10,7 +10,17 @@ from phonecontroller.server import PanelServer
 class FakeConfig:
     panel_token = "panel-token-0123456789abcdef"
     admin_token = "admin-token-0123456789abcdef"
+    hook_token = "hook-token-0123456789abcdef"
     port = 0
+
+
+class FakeApprovals:
+    def __init__(self):
+        self.acked = []
+
+    def ack(self, rid):
+        self.acked.append(rid)
+        return rid == "r1"
 
 
 class FakeMedia:
@@ -33,9 +43,27 @@ class FakeAgent:
         self.panel_marks = 0
         self.features = {"remote": True, "screen": True, "clipboard": True}
         self.saved = None
+        self.approvals = FakeApprovals()
+        self.hook_calls = []
+        self.last_after = None
 
-    def snapshot(self):
+    def snapshot(self, after=-1):
+        self.last_after = after
         return {"ok": True}
+
+    def hook_permission(self, body):
+        self.hook_calls.append(("permission", body))
+        return {"decision": "deny", "message": "no"}
+
+    def hook_event(self, body):
+        self.hook_calls.append(("event", body))
+
+    def approval_decide(self, body, device=""):
+        self.last_device = device
+        return True, "permitida"
+
+    def claude_hooks(self, action):
+        return True, {"installed": action == "install"}
 
     def mark_panel(self):
         self.panel_marks += 1
@@ -231,6 +259,45 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(resp.getheader("X-Screen-Cursor"), "0.5000,0.5000")
         resp, body = self.request("GET", "/api/clipboard", headers=self.panel())
         self.assertEqual(json.loads(body)["text"], "texto")
+
+    # --- Claude Code: separacion de permisos entre hook, panel y administrador
+    def test_hook_routes_accept_only_hook_token(self):
+        for headers in ({}, self.panel(), self.admin(), {security.TOKEN_HEADER: "x"}):
+            resp, _ = self.request("POST", "/api/hook/permission", {"tool_name": "Bash"}, headers=headers)
+            self.assertEqual(resp.status, 403)
+        hook = {security.TOKEN_HEADER: FakeConfig.hook_token}
+        resp, body = self.request("POST", "/api/hook/permission", {"tool_name": "Bash"}, headers=hook)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(json.loads(body)["decision"], "deny")
+        resp, _ = self.request("POST", "/api/hook/event", {"mode": "stop"}, headers=hook)
+        self.assertEqual(resp.status, 200)
+
+    def test_hook_token_cannot_decide_or_read(self):
+        hook = {security.TOKEN_HEADER: FakeConfig.hook_token}
+        self.assertEqual(self.request("POST", "/api/approval", {"id": "r1", "action": "allow"}, headers=hook)[0].status, 403)
+        self.assertEqual(self.request("POST", "/api/approval/ack", {"id": "r1"}, headers=hook)[0].status, 403)
+        self.assertEqual(self.request("GET", "/api/state", headers=hook)[0].status, 403)
+        self.assertEqual(self.request("POST", "/api/action", {"id": "s1"}, headers=hook)[0].status, 403)
+        self.assertEqual(self.request("POST", "/api/claude-hooks", {"action": "install"}, headers=hook)[0].status, 403)
+
+    def test_panel_can_ack_and_decide(self):
+        resp, _ = self.request("POST", "/api/approval/ack", {"id": "r1"}, headers=self.panel())
+        self.assertEqual(resp.status, 200)
+        resp, _ = self.request("POST", "/api/approval/ack", {"id": "nada"}, headers=self.panel())
+        self.assertEqual(resp.status, 404)
+        resp, body = self.request("POST", "/api/approval", {"id": "r1", "action": "allow"}, headers=self.panel())
+        self.assertEqual(json.loads(body)["message"], "permitida")
+
+    def test_claude_hooks_needs_admin(self):
+        self.assertEqual(self.request("POST", "/api/claude-hooks", {"action": "install"}, headers=self.panel())[0].status, 403)
+        resp, body = self.request("POST", "/api/claude-hooks", {"action": "install"}, headers=self.admin())
+        self.assertTrue(json.loads(body)["hooks"]["installed"])
+
+    def test_state_after_param(self):
+        self.request("GET", "/api/state?after=42", headers=self.panel())
+        self.assertEqual(self.agent.last_after, 42)
+        self.request("GET", "/api/state?after=basura", headers=self.panel())
+        self.assertEqual(self.agent.last_after, -1)
 
     # --- administrador
     def test_admin_login_flow(self):
