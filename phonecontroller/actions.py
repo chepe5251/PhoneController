@@ -16,7 +16,7 @@ from . import catalog, keys
 
 log = logging.getLogger(__name__)
 
-DETACHED_PROCESS = 0x00000008
+CREATE_NEW_CONSOLE = 0x00000010  # los programas de consola (cmd, powershell...) abren su propia ventana
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 HWND_BROADCAST = 0xFFFF
 WM_SYSCOMMAND = 0x0112
@@ -133,9 +133,10 @@ class ActionRunner:
             exe = shutil.which(target)
         if exe:
             argv = [exe] + (shlex.split(args, posix=False) if args else [])
-            subprocess.Popen(argv, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, cwd=os.path.dirname(exe) or None,
-                             creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+            # Sin redirigir stdin/stdout: un programa de consola usa la ventana nueva
+            # (con la entrada redirigida a NUL, cmd /k se cerraria al instante)
+            subprocess.Popen(argv, close_fds=True, cwd=os.path.dirname(exe) or None,
+                             creationflags=CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP)
             return
         # Documentos, carpetas, accesos .lnk o apps registradas: que Windows decida
         try:

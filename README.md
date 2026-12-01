@@ -22,15 +22,6 @@ Ademas: atenuacion nocturna, pequeno desplazamiento periodico del contenido para
 en pantallas OLED, pantalla siempre encendida mientras esta enchufado, y reconexion automatica
 cuando desconectas y vuelves a conectar el cable.
 
-### Lo que no tiene PhoneBox
-
-- Mando completo: touchpad, teclado y dictado.
-- Ver la pantalla del PC desde el movil y hacer clic tocando la imagen.
-- Portapapeles compartido en los dos sentidos.
-- Tiempo de uso por aplicacion, que se guarda solo en el PC.
-- Avisos por vibracion cuando Claude Code termina o necesita permiso.
-- Funciona con Smart App Control activado, porque no hay binarios sin firmar.
-
 ## Requisitos
 
 - Windows 10 u 11.
@@ -41,7 +32,7 @@ cuando desconectas y vuelves a conectar el cable.
 ## Instalacion
 
 1. Descarga o clona este repositorio.
-2. Haz doble clic en **`install.cmd`**.
+2. Haz doble clic en **`install.cmd`**. Si lo descargaste como ZIP, Windows puede pedirte que confirmes antes de abrirlo: es el aviso normal para archivos descargados.
 
 El instalador:
 
@@ -80,9 +71,9 @@ La configuracion se guarda en `%APPDATA%\PhoneController\config.json` y los regi
 - Las paginas web que abras en el navegador del PC no pueden usarlo:
   - se comprueba la cabecera `Host`, lo que bloquea el *DNS rebinding*;
   - las peticiones que cambian algo deben venir del propio panel (`Origin` y `Sec-Fetch-Site`), ser JSON y llevar un token.
-- **El panel no puede cambiar la configuracion ni ejecutar comandos.** Solo puede pedir que se ejecute un acceso directo que ya existe, identificado por su id.
+- **El panel no puede cambiar la configuracion.** Sus botones solo piden que se ejecute un acceso directo que ya existe, identificado por su id. Nunca envian rutas ni comandos.
 - **La configuracion necesita acceso de administrador.** Solo se consigue desde el propio PC, con el acceso del menu Inicio, que genera un codigo de un solo uso.
-- **El mando** (touchpad y teclado) equivale a tener un teclado conectado: quien tenga el movil desbloqueado y enchufado puede controlar el PC. Se puede desactivar en la configuracion. El teclado remoto solo acepta texto y una lista cerrada de teclas especiales; por ejemplo, no permite `Win+R`.
+- **El mando da control total del PC.** Con el touchpad y el teclado activados, el movil equivale a un raton y un teclado conectados al PC: quien lo tenga desbloqueado y enchufado puede hacer lo mismo que tu sentado delante, incluido abrir programas y ejecutar ordenes. Si no lo quieres, desactiva **Mando** en la configuracion; el resto del panel sigue funcionando.
 - **Claude Code:** se lee solo el final de los archivos de sesion para saber su estado. Nunca se leen ni se envian los mensajes, y no se usan credenciales.
 - **Tiempo de uso:** se guarda solo el nombre del programa activo, en `%LOCALAPPDATA%\PhoneController\usage`, y los archivos se borran a los 14 dias.
 - **Conexiones salientes:** solo el clima (Open-Meteo), si eliges una ciudad. No hay telemetria ni comprobacion de actualizaciones.
