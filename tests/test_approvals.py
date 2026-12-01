@@ -196,9 +196,17 @@ class SetupTests(unittest.TestCase):
         ours = [h for e in perm for h in e["hooks"] if "claude_hook.py" in json.dumps(h)]
         self.assertEqual(len(ours), 1)
         self.assertIn(self.other, [h for e in perm for h in e["hooks"]])
-        self.assertTrue(data["hooks"]["Notification"][0]["hooks"][0]["async"])
-        self.assertNotIn("matcher", data["hooks"]["Stop"][0])
-        self.assertTrue(self.path.with_name("settings.json.phonecontroller.bak").exists())
+        # misma forma minima que los hooks que ya funcionan: sin matcher ni async
+        for event in ("PermissionRequest", "Notification", "Stop"):
+            for entry in data["hooks"][event]:
+                for h in entry["hooks"]:
+                    if "claude_hook.py" in json.dumps(h):
+                        self.assertNotIn("matcher", entry)
+                        self.assertEqual(set(h), {"type", "command", "timeout"})
+        backup = self.path.with_name("settings.json.phonecontroller.bak")
+        self.assertTrue(backup.exists())
+        # la copia es la original (sin PhoneController), aunque se instale dos veces
+        self.assertNotIn("claude_hook.py", backup.read_text(encoding="utf-8"))
 
     def test_uninstall_removes_only_ours(self):
         claude_setup.install(self.path, python=r"C:\Python314\python.exe")

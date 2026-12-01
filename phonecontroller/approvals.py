@@ -128,6 +128,9 @@ class _Request:
         self.title, self.fields, self.truncated = describe(self.tool, payload.get("tool_input"))
         cwd = payload.get("cwd")
         self.project = Path(cwd).name if isinstance(cwd, str) and cwd else ""
+        self.cwd = cwd[:400] if isinstance(cwd, str) else ""
+        mode = payload.get("permission_mode")
+        self.mode = mode[:40] if isinstance(mode, str) else ""
         self.session = title_lookup(payload.get("transcript_path")) or self.project or "Claude Code"
         self.rules = session_rules(payload.get("permission_suggestions"))
         self.acked = threading.Event()
@@ -141,6 +144,7 @@ class _Request:
         return {
             "id": self.id, "tool": self.tool, "title": self.title, "fields": self.fields,
             "truncated": self.truncated, "session": self.session, "project": self.project,
+            "cwd": self.cwd, "mode": self.mode,
             "rules": [rule_label(r) for r in self.rules] if not self.truncated else [],
             "created": int(self.created * 1000), "expires": int((self.expires or self.created) * 1000),
         }
@@ -165,6 +169,8 @@ class ApprovalCenter:
         if not isinstance(payload, dict) or payload.get("hook_event_name", "PermissionRequest") != "PermissionRequest":
             return None
         if not self.enabled():
+            log.info("permiso de Claude recibido (%s); aprobaciones desactivadas: se responde en el PC",
+                     payload.get("tool_name"))
             return None
         if time.time() - self.panel_seen() > PANEL_FRESH:
             log.info("permiso de Claude: panel cerrado; se responde en el PC")

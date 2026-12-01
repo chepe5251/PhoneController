@@ -69,10 +69,20 @@ Para activarlo, en **PhoneController - Configuracion** > *Permisos de Claude Cod
 1. Pulsa **Conectar con Claude Code**. Se anaden tres hooks (`PermissionRequest`, `Notification` y `Stop`) a `~/.claude/settings.json`, despues de guardar una copia del archivo. Los hooks que ya tuvieras se conservan.
 2. Activa **Aprobar desde el movil**.
 
-Si el panel no esta a la vista, no respondes a tiempo o algo falla, aparece el aviso normal de Claude Code
-en el PC. **Nunca se aprueba nada solo.** Si una peticion es demasiado larga para revisarla entera en el
-movil, solo se puede denegar o responder en el PC. El historial de la pagina Claude muestra cada decision y
-desde donde se tomo.
+Si el panel no esta a la vista, no respondes a tiempo o algo falla, el hook no devuelve ninguna decision,
+y segun la documentacion de Claude Code aparece entonces su aviso normal en el PC. **El hook nunca aprueba
+nada solo.** Mientras el movil muestra una peticion (hasta el tiempo de espera configurado), el aviso del
+PC puede no aparecer. Si una peticion es demasiado larga para revisarla entera en el movil, solo se puede
+denegar o responder en el PC. La ventana muestra tambien la carpeta y el modo de permisos de la sesion, y
+el historial de la pagina Claude muestra cada decision y desde donde se tomo.
+
+**Primera vez, recomendado:** conecta los hooks con **Aprobar desde el movil** todavia desactivado y provoca
+un permiso inofensivo. Si aparece el aviso normal en el PC y el registro del agente dice "permiso de Claude
+recibido", todo funciona; entonces activa la aprobacion desde el movil.
+
+**Ten en cuenta:** el hook es de usuario, asi que se ejecuta en todos los procesos de Claude Code de este PC,
+tambien en los automaticos o sin ventana (por ejemplo, agentes lanzados por otras herramientas). Si el movil
+muestra una peticion de una carpeta o un modo que no reconoces, deniegala.
 
 Con los hooks conectados, los avisos de "Claude termino" y "Claude te pregunta algo" son exactos e
 inmediatos. Para desconectarlo, pulsa **Desconectar** o ejecuta `python -I launcher.pyw claude-hooks uninstall`.

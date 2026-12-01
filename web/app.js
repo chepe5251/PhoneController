@@ -744,7 +744,9 @@
     $("approval").hidden = false;
     setText($("apTitle"), req.title);
     setText($("apSession"), "Claude Code · " + req.session + (req.project && req.project !== req.session ? " · " + req.project : ""));
-    $("apBody").innerHTML = req.fields.map(apField).join("") || '<div class="ap-field"><p>Sin detalles</p></div>';
+    const where = req.cwd ? apField({ label: "Carpeta de la sesion", text: req.cwd, kind: "path" }) : "";
+    const mode = req.mode ? apField({ label: "Modo de permisos", text: req.mode, kind: "text" }) : "";
+    $("apBody").innerHTML = (req.fields.map(apField).join("") || '<div class="ap-field"><p>Sin detalles</p></div>') + where + mode;
     $("apBody").scrollTop = 0;
     const note = $("apNote");
     note.hidden = !req.truncated;

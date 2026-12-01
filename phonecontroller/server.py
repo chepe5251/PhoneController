@@ -388,12 +388,25 @@ class Handler(BaseHTTPRequestHandler):
         path = self.agent.inbox.resolve(name)
         if not path:
             return self._error(404, "ese archivo no esta en la bandeja")
-        data = path.read_bytes()
         quoted = urllib.parse.quote(path.name)
+        size = path.stat().st_size
         # Siempre como adjunto: nunca se muestra dentro del panel (un .html no podria leer el token)
-        self._send(200, data, "application/octet-stream", headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quoted}",
-            "Content-Security-Policy": "sandbox; default-src 'none'"})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quoted}")
+        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            # Por partes: no se carga el archivo entero en memoria
+            with open(path, "rb") as fh:
+                while True:
+                    chunk = fh.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
         return None
 
     def _safe_500(self):

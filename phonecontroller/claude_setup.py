@@ -17,9 +17,11 @@ from . import paths
 HOOK_SCRIPT_NAME = "claude_hook.py"
 EVENTS = {
     # evento -> (modo del script, timeout en s, asincrono, matcher)
-    "PermissionRequest": ("permission", 330, False, "*"),
-    "Notification": ("notify", 10, True, "*"),
-    "Stop": ("stop", 10, True, None),
+    # Misma forma minima (type, command, timeout, sin matcher) que otros hooks que ya
+    # funcionan en Claude Code 2.1.x; el script de avisos responde en menos de 3 s.
+    "PermissionRequest": ("permission", 330, False, None),
+    "Notification": ("notify", 10, False, None),
+    "Stop": ("stop", 10, False, None),
 }
 
 
@@ -108,8 +110,10 @@ def _strip_ours(data):
 
 def _write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        shutil.copy2(path, path.with_name(path.name + ".phonecontroller.bak"))
+    backup = path.with_name(path.name + ".phonecontroller.bak")
+    if path.exists() and not backup.exists():
+        # Se conserva la primera copia: la de antes de que PhoneController tocara el archivo
+        shutil.copy2(path, backup)
     tmp = path.with_name(path.name + ".phonecontroller.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, path)
