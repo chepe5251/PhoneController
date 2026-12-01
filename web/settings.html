@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>PhoneController · Configuracion</title>
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/settings.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="/icon-192.png" alt="" width="40" height="40">
+    <div><h1>PhoneController</h1><span>Configuracion · v{{VERSION}}</span></div>
+  </div>
+  <div class="status" id="status"></div>
+</header>
+
+<main id="main" hidden>
+  <section class="card" id="secPhone">
+    <h2>Movil</h2>
+    <p class="hint">El movil se conecta por USB con adb. El servidor solo escucha en este PC (127.0.0.1); sin cable no hay acceso por la red.</p>
+    <div class="devices" id="devices"></div>
+    <div class="row-actions">
+      <button class="btn primary" id="openPhone">Abrir panel en el movil</button>
+    </div>
+    <div class="grid2">
+      <label class="toggle"><input type="checkbox" data-path="adb.enabled"><span>Usar adb (conexion USB)</span></label>
+      <label class="toggle"><input type="checkbox" data-path="adb.open_panel"><span>Abrir el panel al conectar el movil</span></label>
+      <label class="toggle"><input type="checkbox" data-path="adb.stay_awake"><span>Mantener la pantalla encendida mientras este enchufado</span></label>
+      <label class="field"><span>Numero de serie (opcional, si conectas varios moviles)</span><input type="text" data-path="adb.serial" placeholder="todos"></label>
+      <label class="field wide"><span>Ruta de adb.exe (vacio = buscar automaticamente)</span><input type="text" data-path="adb.path" placeholder="automatico"></label>
+    </div>
+  </section>
+
+  <section class="card" id="secShortcuts">
+    <div class="card-title">
+      <h2>Accesos directos</h2>
+      <button class="btn" id="addShortcut">Anadir acceso</button>
+    </div>
+    <p class="hint">Aparecen en la pagina Control del movil. El movil solo puede pedir que se ejecute uno de estos; nunca envia comandos.</p>
+    <div class="shortcut-list" id="shortcutList"></div>
+  </section>
+
+  <section class="card" id="secFeatures">
+    <h2>Funciones</h2>
+    <div class="grid2">
+      <label class="toggle"><input type="checkbox" data-path="features.remote"><span><b>Mando</b> · usar el movil como touchpad y teclado</span></label>
+      <label class="toggle"><input type="checkbox" data-path="features.screen"><span><b>Ver la pantalla</b> del PC en el movil</span></label>
+      <label class="toggle"><input type="checkbox" data-path="features.clipboard"><span><b>Portapapeles</b> compartido (texto)</span></label>
+      <label class="toggle"><input type="checkbox" data-path="features.usage"><span><b>Hoy en el PC</b> · tiempo por aplicacion (se guarda solo aqui)</span></label>
+      <label class="toggle"><input type="checkbox" data-path="claude.enabled"><span><b>Claude Code</b> · estado de las sesiones</span></label>
+      <label class="toggle"><input type="checkbox" data-path="features.claude_alerts"><span>Vibrar cuando una sesion de Claude te necesita</span></label>
+      <label class="field"><span>Mostrar sesiones de Claude de los ultimos (minutos)</span><input type="number" min="5" max="1440" data-path="claude.recent_minutes" data-type="int"></label>
+    </div>
+  </section>
+
+  <section class="card" id="secWeather">
+    <h2>Clima</h2>
+    <p class="hint">Usa Open-Meteo (sin cuenta). Solo se conecta si eliges una ciudad.</p>
+    <div class="weather-row">
+      <div class="search">
+        <input type="search" id="citySearch" placeholder="Buscar ciudad…">
+        <div class="results" id="cityResults"></div>
+      </div>
+      <div class="place" id="placeBox">Sin ciudad</div>
+    </div>
+    <div class="grid2">
+      <label class="toggle"><input type="checkbox" data-path="weather.enabled"><span>Mostrar el clima en el panel</span></label>
+      <label class="field"><span>Unidades</span>
+        <select data-path="weather.units"><option value="celsius">Celsius (°C)</option><option value="fahrenheit">Fahrenheit (°F)</option></select>
+      </label>
+    </div>
+  </section>
+
+  <section class="card" id="secPanel">
+    <h2>Pantalla del panel</h2>
+    <div class="grid2">
+      <label class="toggle"><input type="checkbox" data-path="panel.night_dim"><span>Atenuar de noche</span></label>
+      <label class="field"><span>Desde</span><input type="time" data-path="panel.dim_start"></label>
+      <label class="field"><span>Hasta</span><input type="time" data-path="panel.dim_end"></label>
+      <label class="field"><span>Oscurecer (<b id="dimVal">60</b> %)</span><input type="range" min="10" max="90" data-path="panel.dim_level" data-type="int"></label>
+      <label class="toggle"><input type="checkbox" data-path="panel.pixel_shift"><span>Mover un poco el contenido cada 2 min (evita marcas en pantallas OLED)</span></label>
+      <label class="toggle"><input type="checkbox" data-path="panel.clock_seconds"><span>Mostrar segundos en el reloj</span></label>
+    </div>
+  </section>
+
+  <section class="card help">
+    <h2>Pantalla completa en el movil</h2>
+    <ol>
+      <li>Con el panel abierto en Chrome, toca la pantalla una vez: entra en pantalla completa.</li>
+      <li>Para que siempre se abra sin barras: en Chrome, menu ⋮ → <b>Anadir a pantalla de inicio</b> → <b>Instalar</b>. Abre el panel desde ese icono.</li>
+      <li>En moviles Xiaomi/POCO, activa tambien <b>Depuracion USB (ajustes de seguridad)</b> en Opciones de desarrollador para que el PC pueda encender la pantalla.</li>
+    </ol>
+    <p class="hint" id="pathsInfo"></p>
+  </section>
+</main>
+
+<div class="locked" id="locked" hidden>
+  <div>
+    <h2>Abre la configuracion desde el PC</h2>
+    <p>Por seguridad, esta pagina solo funciona si la abres con el acceso directo
+      <b>PhoneController - Configuracion</b> del menu Inicio, o con:</p>
+    <code>pythonw -I launcher.pyw settings</code>
+  </div>
+</div>
+
+<footer class="savebar" id="saveBar" hidden>
+  <span id="saveMsg">Hay cambios sin guardar</span>
+  <button class="btn" id="discard">Descartar</button>
+  <button class="btn primary" id="save">Guardar cambios</button>
+</footer>
+<div class="toast" id="toast"></div>
+
+<script src="/icons.js"></script>
+<script src="/settings.js"></script>
+</body>
+</html>

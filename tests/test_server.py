@@ -1,0 +1,252 @@
+import http.client
+import json
+import threading
+import unittest
+
+from phonecontroller import security
+from phonecontroller.server import PanelServer
+
+
+class FakeConfig:
+    panel_token = "panel-token-0123456789abcdef"
+    admin_token = "admin-token-0123456789abcdef"
+    port = 0
+
+
+class FakeMedia:
+    def art(self):
+        return None
+
+
+class FakeAdb:
+    def open_panel(self):
+        return True, "panel abierto"
+
+
+class FakeAgent:
+    def __init__(self):
+        self.config = FakeConfig()
+        self.admin = security.AdminSessions()
+        self.media = FakeMedia()
+        self.adb = FakeAdb()
+        self.actions = []
+        self.panel_marks = 0
+        self.features = {"remote": True, "screen": True, "clipboard": True}
+        self.saved = None
+
+    def snapshot(self):
+        return {"ok": True}
+
+    def mark_panel(self):
+        self.panel_marks += 1
+
+    def run_action(self, body):
+        self.actions.append(body)
+        return True, "hecho"
+
+    def set_audio(self, body):
+        return True, {"volume": 10}
+
+    def feature(self, name):
+        return self.features.get(name, False)
+
+    def remote(self, body):
+        self.actions.append(("remote", body))
+        return True, "ok"
+
+    def screen_png(self):
+        return b"\x89PNG", 1, 1, (0.5, 0.5)
+
+    def clipboard_get(self):
+        return True, "texto"
+
+    def clipboard_set(self, body):
+        return True, "copiado"
+
+    def settings_payload(self):
+        return {"ok": True, "settings": {}}
+
+    def update_settings(self, body):
+        self.saved = body
+        return True, {}
+
+    def geocode(self, q):
+        return [{"name": q}]
+
+    def test_shortcut(self, body):
+        return True, "probado"
+
+    def request_shutdown(self):
+        pass
+
+
+class ServerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.agent = FakeAgent()
+        cls.server = PanelServer(cls.agent, 0)
+        cls.port = cls.server.port
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def request(self, method, path, body=None, headers=None, conn=None):
+        own = conn is None
+        conn = conn or http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        hdrs = {"Host": f"127.0.0.1:{self.port}"}
+        hdrs.update(headers or {})
+        data = None
+        if body is not None:
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            hdrs.setdefault("Content-Type", "application/json")
+        conn.request(method, path, body=data, headers=hdrs)
+        resp = conn.getresponse()
+        payload = resp.read()
+        if own:
+            conn.close()
+        return resp, payload
+
+    def panel(self):
+        return {security.TOKEN_HEADER: FakeConfig.panel_token}
+
+    def admin(self):
+        return {security.TOKEN_HEADER: FakeConfig.admin_token}
+
+    # --- paginas
+    def test_index_injects_token_and_csp(self):
+        resp, body = self.request("GET", "/")
+        self.assertEqual(resp.status, 200)
+        self.assertIn(FakeConfig.panel_token.encode(), body)
+        self.assertNotIn(FakeConfig.admin_token.encode(), body)
+        self.assertIn("script-src 'self'", resp.getheader("Content-Security-Policy"))
+        self.assertEqual(resp.getheader("X-Frame-Options"), "DENY")
+
+    def test_settings_page_has_no_tokens(self):
+        _, body = self.request("GET", "/settings")
+        self.assertNotIn(FakeConfig.panel_token.encode(), body)
+        self.assertNotIn(FakeConfig.admin_token.encode(), body)
+
+    def test_static_and_etag(self):
+        resp, _ = self.request("GET", "/app.js")
+        self.assertEqual(resp.status, 200)
+        etag = resp.getheader("ETag")
+        resp2, body2 = self.request("GET", "/app.js", headers={"If-None-Match": etag})
+        self.assertEqual(resp2.status, 304)
+        self.assertEqual(body2, b"")
+
+    def test_manifest_and_icons(self):
+        resp, body = self.request("GET", "/manifest.webmanifest")
+        self.assertEqual(json.loads(body)["display"], "fullscreen")
+        resp, body = self.request("GET", "/icon-192.png")
+        self.assertTrue(body.startswith(b"\x89PNG"))
+
+    def test_unknown_and_traversal(self):
+        for path in ("/nada", "/../phonecontroller/config.py", "/%2e%2e/launcher.pyw", "/web/app.js", "/config.json"):
+            resp, _ = self.request("GET", path)
+            self.assertEqual(resp.status, 404, path)
+
+    # --- seguridad
+    def test_bad_host_rejected(self):
+        resp, _ = self.request("GET", "/", headers={"Host": "evil.com"})
+        self.assertEqual(resp.status, 403)
+        resp, _ = self.request("GET", "/api/state", headers={"Host": f"rebind.evil:{self.port}", **self.panel()})
+        self.assertEqual(resp.status, 403)
+
+    def test_state_needs_token(self):
+        self.assertEqual(self.request("GET", "/api/state")[0].status, 403)
+        self.assertEqual(self.request("GET", "/api/state", headers={security.TOKEN_HEADER: "x"})[0].status, 403)
+        before = self.agent.panel_marks
+        resp, body = self.request("GET", "/api/state", headers={**self.panel(), "X-PC-Client": "panel"})
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(self.agent.panel_marks, before + 1)
+
+    def test_cross_origin_post_rejected(self):
+        for extra in ({"Origin": "https://evil.com"}, {"Sec-Fetch-Site": "cross-site"}):
+            resp, _ = self.request("POST", "/api/action", {"builtin": "lock"}, headers={**self.panel(), **extra})
+            self.assertEqual(resp.status, 403)
+
+    def test_post_requires_json(self):
+        resp, _ = self.request("POST", "/api/action", b"id=x", headers={**self.panel(), "Content-Type": "text/plain"})
+        self.assertEqual(resp.status, 400)
+        resp, _ = self.request("POST", "/api/action", b"{roto", headers=self.panel())
+        self.assertEqual(resp.status, 400)
+        resp, _ = self.request("POST", "/api/action", b"[]", headers=self.panel())
+        self.assertEqual(resp.status, 400)
+
+    def test_body_too_large(self):
+        resp, _ = self.request("POST", "/api/action", b"{" + b" " * 70000 + b"}", headers=self.panel())
+        self.assertEqual(resp.status, 400)
+
+    def test_rejected_post_does_not_desync_connection(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            resp, _ = self.request("POST", "/api/action", {"builtin": "lock"},
+                                   headers={**self.panel(), "Origin": "https://evil.com"}, conn=conn)
+            self.assertEqual(resp.status, 403)
+            self.assertEqual(resp.getheader("Connection"), "close")
+            # http.client vuelve a conectar; la siguiente peticion debe ser valida
+            resp, body = self.request("GET", "/api/ping", conn=conn)
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(json.loads(body)["app"], "PhoneController")
+        finally:
+            conn.close()
+
+    def test_keep_alive_after_valid_post(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            for _ in range(3):
+                resp, _ = self.request("POST", "/api/action", {"id": "s1"}, headers=self.panel(), conn=conn)
+                self.assertEqual(resp.status, 200)
+                self.assertNotEqual(resp.getheader("Connection"), "close")
+        finally:
+            conn.close()
+
+    # --- acciones del panel
+    def test_action_dispatch(self):
+        resp, body = self.request("POST", "/api/action", {"id": "abc"}, headers=self.panel())
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(json.loads(body)["message"], "hecho")
+        self.assertIn({"id": "abc"}, self.agent.actions)
+
+    def test_panel_token_cannot_change_settings(self):
+        for method, path, body in (("GET", "/api/settings", None), ("POST", "/api/settings", {"settings": {}}),
+                                   ("POST", "/api/shutdown", {}), ("POST", "/api/login-code", {}),
+                                   ("POST", "/api/test-action", {}), ("GET", "/api/geocode?q=x", None)):
+            resp, _ = self.request(method, path, body, headers=self.panel())
+            self.assertEqual(resp.status, 403, path)
+
+    def test_feature_flags(self):
+        self.agent.features["screen"] = False
+        try:
+            resp, _ = self.request("GET", "/api/screen", headers=self.panel())
+            self.assertEqual(resp.status, 403)
+        finally:
+            self.agent.features["screen"] = True
+        resp, body = self.request("GET", "/api/screen", headers=self.panel())
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.getheader("X-Screen-Cursor"), "0.5000,0.5000")
+        resp, body = self.request("GET", "/api/clipboard", headers=self.panel())
+        self.assertEqual(json.loads(body)["text"], "texto")
+
+    # --- administrador
+    def test_admin_login_flow(self):
+        resp, body = self.request("POST", "/api/login-code", {}, headers=self.admin())
+        code = json.loads(body)["code"]
+        resp, body = self.request("POST", "/api/login", {"code": code})
+        self.assertEqual(resp.status, 200)
+        session = json.loads(body)["token"]
+        resp, _ = self.request("GET", "/api/settings", headers={security.TOKEN_HEADER: session})
+        self.assertEqual(resp.status, 200)
+        resp, _ = self.request("POST", "/api/settings", {"settings": {"panel": {}}}, headers={security.TOKEN_HEADER: session})
+        self.assertEqual(resp.status, 200)
+        # el codigo es de un solo uso
+        resp, _ = self.request("POST", "/api/login", {"code": code})
+        self.assertEqual(resp.status, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

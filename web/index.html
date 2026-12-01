@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#06070b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="color-scheme" content="dark">
+<meta name="pc-token" content="{{PANEL_TOKEN}}">
+<meta name="pc-version" content="{{VERSION}}">
+<title>PhoneController</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="app" class="app">
+  <nav class="nav" id="nav" aria-label="Paginas">
+    <button class="nav-btn" data-page="0" data-icon="home"><span>Inicio</span></button>
+    <button class="nav-btn" data-page="1" data-icon="settings"><span>Control</span></button>
+    <button class="nav-btn" data-page="2" data-icon="mouse"><span>Mando</span></button>
+    <button class="nav-btn" data-page="3" data-icon="cpu"><span>Sistema</span></button>
+    <button class="nav-btn" data-page="4" data-icon="sparkle"><span>Claude</span><i class="nav-badge" id="claudeBadge" hidden></i></button>
+    <button class="nav-btn" data-page="5" data-icon="timer"><span>Enfoque</span></button>
+  </nav>
+
+  <main class="pages" id="pages">
+    <!-- INICIO -->
+    <section class="page page-home" aria-label="Inicio">
+      <div class="home-left">
+        <div class="clock">
+          <div class="time" id="time">--:--</div>
+          <div class="date" id="date"></div>
+        </div>
+        <div class="pills">
+          <span class="pill"><span class="dot" id="connDot"></span><b id="host">PC</b></span>
+          <span class="pill" id="upPill"></span>
+          <span class="pill" id="pcBatPill" hidden></span>
+        </div>
+        <div class="mini setup-mini" id="setupMini" hidden>
+          <span class="setup-icon" data-icon="maximize"></span>
+          <div class="mini-text"><b>Pantalla completa</b><span id="setupText">Toca la pantalla o instala la app</span></div>
+          <button class="chip-mini" id="installChip" data-icon="download" hidden>Instalar</button>
+          <button class="chip-mini" id="fsChip" data-icon="maximize">Activar</button>
+        </div>
+        <div class="mini weather-mini" id="weatherMini" hidden>
+          <span class="wx-icon" id="wxIcon"></span>
+          <div class="mini-text">
+            <b id="wxTemp">--</b>
+            <span id="wxDesc"></span>
+          </div>
+          <div class="wx-days" id="wxDays"></div>
+        </div>
+        <button class="mini media-mini" id="mediaMini" data-goto="1" hidden>
+          <img class="mini-art" id="miniArt" alt="">
+          <div class="mini-text">
+            <b id="miniTitle"></b>
+            <span id="miniArtist"></span>
+          </div>
+          <span class="mini-play" id="miniPlay" data-builtin="media_play_pause"></span>
+        </button>
+      </div>
+      <div class="home-right">
+        <div class="gauges" id="gauges"></div>
+        <button class="claude-strip" id="claudeStrip" data-goto="4">
+          <span class="cs-icon" data-icon="sparkle"></span>
+          <span class="cs-text"><b>Claude Code</b><small id="claudeLine">sin sesiones recientes</small></span>
+          <span class="cs-count" id="claudeCount">0</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- CONTROL -->
+    <section class="page page-control" aria-label="Control">
+      <div class="ctl-left">
+        <div class="card media-card" id="mediaCard">
+          <div class="art-wrap">
+            <img id="mArt" alt="">
+            <span class="art-ph" data-icon="music"></span>
+          </div>
+          <div class="m-info">
+            <div class="m-app" id="mApp">Multimedia</div>
+            <div class="m-title" id="mTitle">Nada sonando</div>
+            <div class="m-artist" id="mArtist">Pon musica o un video en el PC</div>
+            <div class="m-progress">
+              <div class="bar"><i id="mBar"></i></div>
+              <div class="m-times"><span id="mPos"></span><span id="mDur"></span></div>
+            </div>
+            <div class="m-controls">
+              <button class="round" data-builtin="media_prev" data-icon="prev" aria-label="Anterior"></button>
+              <button class="round big" id="mPlay" data-builtin="media_play_pause" data-icon="play" aria-label="Play o pausa"></button>
+              <button class="round" data-builtin="media_next" data-icon="next" aria-label="Siguiente"></button>
+            </div>
+          </div>
+        </div>
+        <div class="card volume-card">
+          <button class="round" id="muteBtn" data-icon="volume" aria-label="Silenciar"></button>
+          <div class="vol">
+            <input type="range" id="vol" min="0" max="100" step="1" value="0" aria-label="Volumen">
+            <span class="vol-val" id="volVal">--</span>
+          </div>
+          <button class="round" id="micBtn" data-icon="mic" aria-label="Microfono"></button>
+        </div>
+      </div>
+      <div class="card ctl-right">
+        <div class="card-head"><span>Accesos directos</span><small>se editan en el PC</small></div>
+        <div class="shortcuts" id="shortcuts"></div>
+      </div>
+    </section>
+
+    <!-- MANDO -->
+    <section class="page page-remote" aria-label="Mando">
+      <div class="card pad-card">
+        <div class="seg" role="tablist">
+          <button class="seg-btn active" data-mode="pad" data-icon="mouse">Touchpad</button>
+          <button class="seg-btn" data-mode="screen" data-icon="desktop">Pantalla</button>
+          <span class="seg-spacer"></span>
+          <button class="chip-mini" id="liveBtn" data-icon="refresh" hidden>En vivo</button>
+        </div>
+        <div class="pad" id="pad">
+          <div class="pad-hint" id="padHint">Desliza para mover · toca para clic<br>dos dedos para desplazar · mantén para arrastrar</div>
+        </div>
+        <div class="screen-view" id="screenView" hidden>
+          <div class="screen-box" id="screenBox">
+            <img id="screenImg" alt="Pantalla del PC">
+            <i class="screen-cursor" id="screenCursor"></i>
+          </div>
+          <div class="screen-hint" id="screenHint">Toca la imagen para hacer clic ahí · mantén para clic derecho</div>
+        </div>
+        <div class="pad-buttons" id="padButtons">
+          <button class="pad-btn" data-mouse="left">Izquierdo</button>
+          <button class="pad-btn" data-mouse="middle" aria-label="Boton central"><span class="wheel"></span></button>
+          <button class="pad-btn" data-mouse="right">Derecho</button>
+        </div>
+        <div class="feature-off" id="remoteOff" hidden>El mando esta desactivado en la configuracion del PC.</div>
+      </div>
+      <div class="remote-side">
+        <div class="card kb-card">
+          <div class="card-head"><span data-icon="keyboard">Teclado</span><small>usa el microfono del teclado para dictar</small></div>
+          <form class="kb-row" id="kbForm" autocomplete="off">
+            <input type="text" id="kbText" placeholder="Escribe o dicta y pulsa enviar" enterkeyhint="send" autocapitalize="sentences">
+            <button class="round small" type="submit" data-icon="up" aria-label="Escribir en el PC"></button>
+          </form>
+          <div class="keys" id="keys">
+            <button data-key="esc">Esc</button>
+            <button data-key="tab">Tab</button>
+            <button data-key="ctrl+c">Copiar</button>
+            <button data-key="ctrl+v">Pegar</button>
+            <button data-key="backspace" data-icon="backspace" aria-label="Borrar"></button>
+            <button data-key="enter" data-icon="enter" aria-label="Enter"></button>
+            <button data-key="alt+tab">Alt+Tab</button>
+            <button data-key="win+d" data-icon="desktop" aria-label="Mostrar escritorio"></button>
+            <button data-key="ctrl+z" data-icon="undo" aria-label="Deshacer"></button>
+            <button data-key="ctrl+a">Todo</button>
+            <button data-key="up" data-icon="up" aria-label="Arriba"></button>
+            <button data-key="alt+f4">Cerrar</button>
+            <button data-key="space" class="span3">Espacio</button>
+            <button data-key="left" data-icon="left" aria-label="Izquierda"></button>
+            <button data-key="down" data-icon="down" aria-label="Abajo"></button>
+            <button data-key="right" data-icon="right" aria-label="Derecha"></button>
+          </div>
+          <div class="clip-row" id="clipRow">
+            <button class="clip-btn" id="clipFromPc" data-icon="download">Portapapeles del PC</button>
+            <button class="clip-btn" id="clipToPc" data-icon="up">Enviar al PC</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SISTEMA -->
+    <section class="page page-system" aria-label="Sistema">
+      <div class="card sys-cpu">
+        <div class="card-head"><span data-icon="cpu">CPU</span><small id="cpuName"></small></div>
+        <div class="sys-big"><b id="cpuPct">--</b><small id="cpuGhz"></small></div>
+        <div class="cores" id="cores"></div>
+      </div>
+      <div class="card sys-net">
+        <div class="card-head"><span data-icon="globe">Red</span><small id="netPeak"></small></div>
+        <canvas id="netChart"></canvas>
+        <div class="net-vals">
+          <span class="rx"><i data-icon="down"></i><b id="netRx">--</b></span>
+          <span class="tx"><i data-icon="up"></i><b id="netTx">--</b></span>
+        </div>
+      </div>
+      <div class="card sys-procs">
+        <div class="card-head"><span data-icon="activity">Procesos</span><small>CPU · memoria</small></div>
+        <div class="procs" id="procs"></div>
+      </div>
+      <div class="card sys-gpu">
+        <div class="card-head"><span data-icon="gpu">GPU y memoria</span><small id="gpuName"></small></div>
+        <div class="meter"><label>GPU</label><div class="bar"><i id="gpuBar"></i></div><b id="gpuPct">--</b></div>
+        <div class="meter"><label>VRAM</label><div class="bar"><i id="vramBar"></i></div><b id="vramTxt">--</b></div>
+        <div class="meter"><label>RAM</label><div class="bar"><i id="ramBar"></i></div><b id="ramTxt">--</b></div>
+      </div>
+      <div class="card sys-disk">
+        <div class="card-head"><span data-icon="drive">Discos</span><small id="diskIo"></small></div>
+        <div class="drives" id="drives"></div>
+        <div class="meter"><label>USO</label><div class="bar"><i id="diskBar"></i></div><b id="diskAct">--</b></div>
+      </div>
+    </section>
+
+    <!-- CLAUDE -->
+    <section class="page page-claude" aria-label="Claude Code">
+      <header class="page-head">
+        <span class="ph-icon" data-icon="sparkle"></span>
+        <div><h2>Claude Code</h2><p id="claudeSummary">Buscando sesiones…</p></div>
+      </header>
+      <div class="sessions" id="sessions"></div>
+    </section>
+
+    <!-- ENFOQUE -->
+    <section class="page page-focus" aria-label="Enfoque">
+      <div class="focus-ring">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="fr-bg" cx="100" cy="100" r="88"/>
+          <circle class="fr-fg" id="focusArc" cx="100" cy="100" r="88"/>
+        </svg>
+        <div class="fr-center">
+          <div class="fr-mode" id="focusMode">Enfoque</div>
+          <div class="fr-time" id="focusTime">25:00</div>
+          <div class="fr-count" id="focusCount"></div>
+        </div>
+      </div>
+      <div class="focus-side">
+        <div class="chips" id="focusPresets">
+          <button class="chip-btn" data-min="5" data-kind="break">5 min<small>descanso</small></button>
+          <button class="chip-btn" data-min="15" data-kind="break">15 min<small>descanso</small></button>
+          <button class="chip-btn" data-min="25" data-kind="focus">25 min<small>enfoque</small></button>
+          <button class="chip-btn" data-min="50" data-kind="focus">50 min<small>enfoque</small></button>
+        </div>
+        <div class="focus-adjust">
+          <button class="round" id="focusMinus" data-icon="minus" aria-label="Un minuto menos"></button>
+          <span>1 min</span>
+          <button class="round" id="focusPlus" data-icon="plus" aria-label="Un minuto mas"></button>
+        </div>
+        <div class="focus-actions">
+          <button class="round" id="focusReset" data-icon="refresh" aria-label="Reiniciar"></button>
+          <button class="round big" id="focusStart" data-icon="play" aria-label="Empezar"></button>
+        </div>
+      </div>
+      <div class="card usage-card" id="usageCard">
+        <div class="card-head"><span data-icon="clock">Hoy en el PC</span><small id="usageTotal"></small></div>
+        <div class="usage" id="usage"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="dim" id="dim"></div>
+<div class="offline" id="offline" hidden>
+  <div class="off-box">
+    <span class="off-icon" data-icon="plug"></span>
+    <b>Sin conexion con el PC</b>
+    <span id="offMsg">Conecta el cable USB o arranca PhoneController en el PC.</span>
+    <i class="spinner"></i>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="/icons.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

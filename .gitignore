@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.ico
+*.log
+.venv/
+venv/
+.vscode/
+.idea/
+# La configuracion vive en %APPDATA%\PhoneController (tokens incluidos): nunca en el repo
+config.json
+*.broken.json

@@ -1,0 +1,275 @@
+"""El agente: reune monitor, audio, musica, Claude Code, clima, adb y acciones."""
+import logging
+import threading
+import time
+
+from . import __version__, catalog, clipboard, config as config_mod, keys, remote, screen, security
+from . import weather as weather_mod
+from .actions import ActionError, ActionRunner
+from .adb import AdbBridge
+from .audio import AudioController
+from .claude import ClaudeSessions
+from .media import NowPlaying
+from .system import SystemMonitor
+from .usage import UsageTracker
+from .weather import Weather
+
+log = logging.getLogger(__name__)
+
+SYSTEM_KEYS = ("cpu", "cores", "ghz", "mem", "gpu", "net", "disk_io", "drives", "battery",
+               "uptime", "cpu_name", "threads", "gpu_name")
+
+
+class Agent:
+    def __init__(self, config):
+        self.config = config
+        self.started = time.time()
+        self.admin = security.AdminSessions()
+        self.monitor = SystemMonitor()
+        self.audio = AudioController()
+        self.media = NowPlaying()
+        self.claude = ClaudeSessions(config)
+        self.weather = Weather(config)
+        self.usage = UsageTracker(config)
+        self.actions = ActionRunner(config, self.audio)
+        self._panel_seen = 0.0
+        self.adb = AdbBridge(config, lambda: self._panel_seen)
+        self._audio_state = {"volume": None, "muted": None, "mic_muted": None}
+        self._audio_lock = threading.Lock()
+        self._stop = threading.Event()
+        self.shutdown_event = threading.Event()
+        config.on_change(lambda sections: "adb" in sections and self.adb.poke())
+
+    # -- ciclo de vida ------------------------------------------------------------
+    def start(self):
+        self.monitor.start()
+        self.media.start()
+        self.claude.start()
+        self.weather.start()
+        self.usage.start()
+        self.adb.start()
+        threading.Thread(target=self._audio_loop, name="audio-poll", daemon=True).start()
+        log.info("PhoneController %s iniciado", __version__)
+
+    def stop(self):
+        self._stop.set()
+        for part in (self.monitor, self.media, self.claude, self.weather, self.usage, self.adb):
+            try:
+                part.stop()
+            except Exception:  # noqa: BLE001
+                log.exception("error al detener %s", part)
+
+    def request_shutdown(self):
+        time.sleep(0.2)  # deja salir la respuesta HTTP
+        self.shutdown_event.set()
+
+    def _audio_loop(self):
+        while not self._stop.is_set():
+            self._refresh_audio()
+            self._stop.wait(1.0)
+
+    def _refresh_audio(self):
+        try:
+            state = self.audio.state()
+        except Exception:  # noqa: BLE001
+            log.exception("error leyendo el audio")
+            return
+        with self._audio_lock:
+            self._audio_state = state
+
+    def mark_panel(self):
+        self._panel_seen = time.time()
+
+    # -- estado -------------------------------------------------------------------
+    def snapshot(self):
+        sysinfo = self.monitor.snapshot()
+        adb = self.adb.status()
+        with self._audio_lock:
+            audio = dict(self._audio_state)
+        return {
+            "version": __version__,
+            "t": int(time.time() * 1000),
+            "host": sysinfo.get("host"),
+            "system": {k: sysinfo.get(k) for k in SYSTEM_KEYS},
+            "history": sysinfo.get("history", {}),
+            "procs": sysinfo.get("procs", []),
+            "audio": audio,
+            "media": self.media.snapshot(),
+            "claude": self.claude.snapshot(),
+            "weather": self.weather.snapshot(),
+            "usage": self.usage.snapshot(),
+            "shortcuts": self.config.public_shortcuts(),
+            "panel": self.config.section("panel"),
+            "features": self.config.section("features"),
+            "phone": {"adb": bool(adb.get("adb")),
+                      "devices": sum(1 for d in adb.get("devices", []) if d.get("ready"))},
+        }
+
+    # -- acciones del panel -----------------------------------------------------------
+    def run_action(self, body):
+        try:
+            if isinstance(body.get("id"), str):
+                label = self.actions.run_shortcut(body["id"])
+            elif isinstance(body.get("builtin"), str):
+                label = self.actions.run_builtin(body["builtin"])
+            else:
+                return False, "falta el id de la accion"
+        except ActionError as exc:
+            return False, str(exc)
+        except (OSError, ValueError) as exc:
+            log.warning("accion fallida: %s", exc)
+            return False, f"no se pudo ejecutar: {exc}"
+        if body.get("builtin") in ("volume_mute", "mic_toggle", "volume_up", "volume_down"):
+            self._refresh_audio()
+        return True, label
+
+    def set_audio(self, body):
+        try:
+            if "volume" in body:
+                value = body["volume"]
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    return False, "volumen no valido"
+                self.audio.set_volume(value)
+            if "muted" in body:
+                if not isinstance(body["muted"], bool):
+                    return False, "valor no valido"
+                self.audio.set_mute(body["muted"], microphone=False)
+            if "mic_muted" in body:
+                if not isinstance(body["mic_muted"], bool):
+                    return False, "valor no valido"
+                self.audio.set_mute(body["mic_muted"], microphone=True)
+        except OSError as exc:
+            log.warning("error de audio: %s", exc)
+            return False, "no hay dispositivo de audio disponible"
+        self._refresh_audio()
+        with self._audio_lock:
+            return True, dict(self._audio_state)
+
+    # -- mando, pantalla y portapapeles ---------------------------------------------------
+    def feature(self, name):
+        return bool(self.config.section("features").get(name))
+
+    def remote(self, body):
+        kind = body.get("type")
+
+        def num(key, default=0.0):
+            value = body.get(key, default)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"{key} no valido")
+            return float(value)
+
+        button = body.get("button", "left")
+        if button not in remote.BUTTONS:
+            return False, "boton no valido"
+        try:
+            if kind == "move":
+                remote.move(num("dx"), num("dy"))
+            elif kind == "click":
+                remote.click(button, double=body.get("double") is True)
+            elif kind == "down":
+                remote.press(button, True)
+            elif kind == "up":
+                remote.press(button, False)
+            elif kind == "scroll":
+                remote.scroll(num("dy"), num("dx"))
+            elif kind == "tap":
+                remote.tap(num("x"), num("y"), button)
+            elif kind == "key":
+                remote.key(body.get("key"))
+            elif kind == "text":
+                text = body.get("text")
+                if not isinstance(text, str) or not text:
+                    return False, "texto vacio"
+                keys.type_text(text)
+            else:
+                return False, "orden desconocida"
+        except ValueError as exc:
+            return False, str(exc)
+        except OSError as exc:
+            log.warning("mando: %s", exc)
+            return False, "Windows bloqueo la entrada (una ventana de administrador tiene el foco?)"
+        return True, "ok"
+
+    def screen_png(self):
+        png, width, height = screen.capture()
+        cursor = remote.cursor_relative()
+        return png, width, height, cursor
+
+    def clipboard_get(self):
+        try:
+            return True, clipboard.get_text()
+        except OSError as exc:
+            return False, str(exc)
+
+    def clipboard_set(self, body):
+        text = body.get("text")
+        if not isinstance(text, str):
+            return False, "texto no valido"
+        try:
+            n = clipboard.set_text(text)
+        except OSError as exc:
+            return False, str(exc)
+        return True, f"{n} caracteres copiados en el PC"
+
+    # -- configuracion (solo administrador) ---------------------------------------------
+    def settings_payload(self):
+        return {
+            "ok": True,
+            "version": __version__,
+            "settings": self.config.settings_view(),
+            "catalog": {
+                "builtins": [{"id": k, "label": v[0], "icon": v[1]} for k, v in catalog.BUILTIN_ACTIONS.items()],
+                "icons": list(catalog.ICONS),
+                "types": list(catalog.SHORTCUT_TYPES),
+            },
+            "status": self.status(),
+        }
+
+    def status(self):
+        adb = self.adb.status()
+        return {
+            "uptime": int(time.time() - self.started),
+            "port": self.config.port,
+            "adb": adb,
+            "panel_seen": int(time.time() - self._panel_seen) if self._panel_seen else None,
+            "media": self.media.available,
+            "config_path": str(self.config.path),
+        }
+
+    def update_settings(self, body):
+        try:
+            changed = self.config.update(body.get("settings", {}))
+        except config_mod.ValidationError as exc:
+            return False, str(exc)
+        log.info("configuracion actualizada: %s", ", ".join(changed) or "nada")
+        return True, self.config.settings_view()
+
+    def test_shortcut(self, body):
+        try:
+            clean = config_mod.validate_shortcut(body.get("shortcut"), 0, set())
+        except config_mod.ValidationError as exc:
+            return False, str(exc)
+        # Se ejecuta sin guardar, con un runner temporal sobre un unico acceso
+        temp = _SingleShortcutConfig(clean)
+        try:
+            label = ActionRunner(temp, self.audio).run_shortcut(clean["id"])
+        except ActionError as exc:
+            return False, str(exc)
+        except (OSError, ValueError) as exc:
+            return False, f"no se pudo ejecutar: {exc}"
+        return True, label
+
+    def geocode(self, query):
+        try:
+            return weather_mod.geocode(query)
+        except Exception as exc:  # noqa: BLE001
+            log.info("busqueda de ciudad fallida: %s", exc)
+            return []
+
+
+class _SingleShortcutConfig:
+    def __init__(self, item):
+        self._item = item
+
+    def shortcut(self, sid):
+        return dict(self._item) if sid == self._item["id"] else None
