@@ -4,12 +4,16 @@ import secrets
 import threading
 import time
 
-from . import __version__, catalog, claude_setup, clipboard, config as config_mod, keys, remote, screen, security
+from . import __version__, catalog, claude_setup, clipboard, config as config_mod, files, keys, remote, screen, security
+from . import usage as usage_mod
 from . import weather as weather_mod
 from .actions import ActionError, ActionRunner
 from .adb import AdbBridge
+from .alerts import AlertMonitor
 from .approvals import ApprovalCenter
+from .brightness import Brightness
 from .events import EventBus
+from .github import GitHub
 from .audio import AudioController
 from .claude import ClaudeSessions
 from .media import NowPlaying
@@ -41,6 +45,11 @@ class Agent:
         self.events = EventBus()
         self.approvals = ApprovalCenter(config, self.events, lambda: self._panel_seen, self.claude.title_for)
         self._hooks = claude_setup.status()
+        self.alerts = AlertMonitor(config, self.monitor, self.events)
+        self.inbox = files.Inbox()
+        self.notes = files.Notes()
+        self.brightness = Brightness()
+        self.github = GitHub(config, self.events)
         self._audio_state = {"volume": None, "muted": None, "mic_muted": None}
         self._audio_lock = threading.Lock()
         self._stop = threading.Event()
@@ -55,12 +64,15 @@ class Agent:
         self.weather.start()
         self.usage.start()
         self.adb.start()
+        self.alerts.start()
+        self.github.start()
         threading.Thread(target=self._audio_loop, name="audio-poll", daemon=True).start()
+        threading.Thread(target=self._slow_loop, name="slow-poll", daemon=True).start()
         log.info("PhoneController %s iniciado", __version__)
 
     def stop(self):
         self._stop.set()
-        for part in (self.monitor, self.media, self.claude, self.weather, self.usage, self.adb):
+        for part in (self.monitor, self.media, self.claude, self.weather, self.usage, self.adb, self.alerts, self.github):
             try:
                 part.stop()
             except Exception:  # noqa: BLE001
@@ -71,14 +83,23 @@ class Agent:
         self.shutdown_event.set()
 
     def _audio_loop(self):
-        tick = 0
         while not self._stop.is_set():
             self._refresh_audio()
+            self._stop.wait(1.0)
+
+    def _slow_loop(self):
+        tick = 0
+        while not self._stop.is_set():
             if tick % 30 == 0:
                 try:
                     self._hooks = claude_setup.status()
                 except Exception:  # noqa: BLE001
                     log.exception("no se pudo leer el estado de los hooks de Claude Code")
+            if tick % 120 == 0:
+                try:
+                    self.brightness.refresh()
+                except Exception:  # noqa: BLE001
+                    log.exception("no se pudo leer el brillo")
             tick += 1
             self._stop.wait(1.0)
 
@@ -119,6 +140,10 @@ class Agent:
             "claude": self.claude.snapshot(),
             "weather": self.weather.snapshot(),
             "usage": self.usage.snapshot(),
+            "watches": self.alerts.watches(),
+            "brightness": self.brightness.snapshot(),
+            "github": self.github.snapshot(),
+            "pc": self._pc_presence(),
             "shortcuts": self.config.public_shortcuts(),
             "panel": self.config.section("panel"),
             "features": self.config.section("features"),
@@ -128,6 +153,13 @@ class Agent:
 
     # -- acciones del panel -----------------------------------------------------------
     def run_action(self, body):
+        if isinstance(body.get("id"), str):
+            target = self.config.shortcut(body["id"]) or {}
+        else:
+            target = {"type": "builtin", "value": body.get("builtin")}
+        if (target.get("type") == "builtin" and target.get("value") in catalog.CONFIRM_BUILTINS
+                and body.get("confirmed") is not True):
+            return False, "Manten pulsado el boton para confirmar"
         try:
             if isinstance(body.get("id"), str):
                 label = self.actions.run_shortcut(body["id"])
@@ -165,6 +197,64 @@ class Agent:
         self._refresh_audio()
         with self._audio_lock:
             return True, dict(self._audio_state)
+
+    def _pc_presence(self):
+        try:
+            return {"idle": int(usage_mod.idle_seconds()), "locked": usage_mod.is_locked()}
+        except OSError:
+            return {"idle": 0, "locked": False}
+
+    # -- alertas, brillo, bandeja y notas -----------------------------------------------------
+    def watch(self, body):
+        try:
+            key = self.alerts.watch(body.get("name"))
+        except ValueError as exc:
+            return False, str(exc)
+        return True, f"Te avisare cuando termine {key}"
+
+    def unwatch(self, body):
+        return self.alerts.unwatch(body.get("name")), "ok"
+
+    def set_brightness(self, body):
+        level = body.get("level")
+        if isinstance(level, bool) or not isinstance(level, (int, float)):
+            return False, "brillo no valido"
+        try:
+            return True, self.brightness.set(level)
+        except OSError as exc:
+            return False, str(exc)
+
+    def files_list(self):
+        return {"folder": str(self.inbox.folder), "files": self.inbox.list()}
+
+    def file_upload(self, name, stream, length):
+        info = self.inbox.save(name, stream, length)
+        log.info("archivo recibido del movil: %s (%s bytes)", info["name"], info["size"])
+        return info
+
+    def file_command(self, action, body):
+        name = body.get("name")
+        if not isinstance(name, str):
+            return False, "falta el nombre"
+        path = self.inbox.resolve(name)
+        if not path:
+            return False, "ese archivo ya no esta en la bandeja"
+        if action == "delete":
+            path.unlink()
+            return True, "Archivo borrado"
+        files.reveal(path)
+        return True, "Mostrando el archivo en el PC"
+
+    def notes_add(self, body):
+        try:
+            note = self.notes.add(body.get("text"))
+        except (ValueError, OSError) as exc:
+            return False, str(exc)
+        return True, note
+
+    def ring(self):
+        self.events.emit("ring", "¡Aqui estoy!", "Toca la pantalla para parar", level="danger")
+        return True
 
     # -- Claude Code (hooks) ----------------------------------------------------------------
     NOTIFY_TEXT = {

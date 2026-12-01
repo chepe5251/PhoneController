@@ -39,11 +39,14 @@ DEFAULTS = {
     "adb": {"enabled": True, "path": "", "serial": "", "open_panel": True, "stay_awake": True},
     "weather": {"enabled": False, "name": "", "latitude": None, "longitude": None, "units": "celsius"},
     "claude": {"enabled": True, "recent_minutes": 60},
-    "features": {"remote": True, "screen": True, "clipboard": True, "usage": True, "claude_alerts": True},
+    "features": {"remote": True, "screen": True, "clipboard": True, "usage": True, "claude_alerts": True,
+                 "files": True, "github": False},
     "approvals": {"enabled": False, "timeout": 90},
+    "alerts": {"cpu": True, "cpu_threshold": 90, "ram": True, "ram_threshold": 92, "disk": True,
+               "disk_free_gb": 10, "battery": True, "battery_pct": 20, "minutes": 3},
     "panel": {
         "night_dim": True, "dim_start": "23:00", "dim_end": "07:00", "dim_level": 60,
-        "pixel_shift": True, "clock_seconds": False,
+        "pixel_shift": True, "clock_seconds": False, "ambient": True, "ambient_minutes": 5,
     },
     "shortcuts": DEFAULT_SHORTCUTS,
 }
@@ -129,6 +132,12 @@ def validate_shortcut(item, index, used_ids):
             raise ValidationError(f"{name}: el texto no puede estar vacio")
         if len(value) > keys.MAX_TEXT:
             raise ValidationError(f"{name}: maximo {keys.MAX_TEXT} caracteres")
+    elif kind == "macro":
+        try:
+            parse_macro(value)
+        except ValueError as exc:
+            raise ValidationError(f"{name}: {exc}") from None
+        value = value.replace("\r\n", "\n").strip()
     sid = item.get("id")
     if not isinstance(sid, str) or not _ID_RE.match(sid) or sid in used_ids:
         sid = _new_id(used_ids)
@@ -137,6 +146,64 @@ def validate_shortcut(item, index, used_ids):
     if kind == "app" and args:
         clean["args"] = args
     return clean
+
+
+MAX_MACRO_STEPS = 40
+MAX_MACRO_WAIT = 60_000
+
+
+def parse_macro(text):
+    """Una macro es una lista de pasos, uno por linea: 'tipo valor'.
+
+        keys ctrl+c       text hola         wait 500 (ms)
+        app notepad.exe | argumentos        url https://...   builtin lock
+    Las lineas vacias y las que empiezan por # se ignoran. Devuelve [(tipo, valor, args)].
+    """
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("la macro esta vacia")
+    steps, total_wait = [], 0
+    for n, raw in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        kind, _, arg = line.partition(" ")
+        kind, arg = kind.lower(), arg.strip()
+        if kind not in catalog.MACRO_STEPS:
+            raise ValueError(f"linea {n}: paso desconocido '{kind}' (usa {', '.join(catalog.MACRO_STEPS)})")
+        args = ""
+        if kind == "keys":
+            try:
+                keys.parse_combo(arg)
+            except ValueError as exc:
+                raise ValueError(f"linea {n}: {exc}") from None
+        elif kind == "text":
+            if not arg or len(arg) > 500:
+                raise ValueError(f"linea {n}: el texto debe tener entre 1 y 500 caracteres")
+        elif kind == "wait":
+            if not arg.isdigit() or not 10 <= int(arg) <= 10_000:
+                raise ValueError(f"linea {n}: wait necesita milisegundos entre 10 y 10000")
+            total_wait += int(arg)
+        elif kind == "app":
+            arg, _, args = arg.partition("|")
+            arg, args = arg.strip(), args.strip()
+            if not arg:
+                raise ValueError(f"linea {n}: falta el programa")
+        elif kind == "url":
+            try:
+                arg = validate_url(arg)
+            except ValidationError as exc:
+                raise ValueError(f"linea {n}: {exc}") from None
+        elif kind == "builtin":
+            if arg not in catalog.BUILTIN_ACTIONS or arg in catalog.CONFIRM_BUILTINS:
+                raise ValueError(f"linea {n}: accion integrada no valida en una macro '{arg}'")
+        steps.append((kind, arg, args))
+    if not steps:
+        raise ValueError("la macro no tiene pasos")
+    if len(steps) > MAX_MACRO_STEPS:
+        raise ValueError(f"maximo {MAX_MACRO_STEPS} pasos")
+    if total_wait > MAX_MACRO_WAIT:
+        raise ValueError("las esperas suman mas de 60 segundos")
+    return steps
 
 
 def _new_id(used):
@@ -204,13 +271,23 @@ def validate_section(section, value, current):
         if "timeout" in value:
             out["timeout"] = _int(value["timeout"], "aprobaciones.espera", 20, 300)
     elif section == "features":
-        for key in ("remote", "screen", "clipboard", "usage", "claude_alerts"):
+        for key in ("remote", "screen", "clipboard", "usage", "claude_alerts", "files", "github"):
             if key in value:
                 out[key] = _bool(value[key], f"funciones.{key}")
+    elif section == "alerts":
+        for key in ("cpu", "ram", "disk", "battery"):
+            if key in value:
+                out[key] = _bool(value[key], f"alertas.{key}")
+        for key, lo, hi in (("cpu_threshold", 50, 100), ("ram_threshold", 50, 100), ("disk_free_gb", 1, 500),
+                            ("battery_pct", 5, 80), ("minutes", 1, 60)):
+            if key in value:
+                out[key] = _int(value[key], f"alertas.{key}", lo, hi)
     elif section == "panel":
-        for key in ("night_dim", "pixel_shift", "clock_seconds"):
+        for key in ("night_dim", "pixel_shift", "clock_seconds", "ambient"):
             if key in value:
                 out[key] = _bool(value[key], f"panel.{key}")
+        if "ambient_minutes" in value:
+            out["ambient_minutes"] = _int(value["ambient_minutes"], "panel.reposo", 1, 120)
         for key in ("dim_start", "dim_end"):
             if key in value:
                 v = value[key]
@@ -239,7 +316,7 @@ def _merge(defaults, data):
 
 
 class Config:
-    SECTIONS = ("adb", "weather", "claude", "features", "approvals", "panel", "shortcuts")
+    SECTIONS = ("adb", "weather", "claude", "features", "approvals", "alerts", "panel", "shortcuts")
 
     def __init__(self, path=None):
         self.path = path or paths.config_file()
@@ -268,7 +345,7 @@ class Config:
         except ValidationError as exc:
             log.error("accesos directos no validos (%s); se usan los de fabrica", exc)
             data["shortcuts"] = validate_shortcuts(DEFAULT_SHORTCUTS)
-        for section in ("adb", "weather", "claude", "features", "approvals", "panel"):
+        for section in ("adb", "weather", "claude", "features", "approvals", "alerts", "panel"):
             try:
                 data[section] = validate_section(section, data[section], DEFAULTS[section])
             except ValidationError as exc:
@@ -325,7 +402,9 @@ class Config:
     def public_shortcuts(self):
         """Lo que ve el movil: nunca rutas, argumentos ni texto."""
         with self._lock:
-            return [{"id": s["id"], "label": s["label"], "icon": s["icon"]} for s in self.data["shortcuts"]]
+            return [{"id": s["id"], "label": s["label"], "icon": s["icon"],
+                     "confirm": s["type"] == "builtin" and s["value"] in catalog.CONFIRM_BUILTINS}
+                    for s in self.data["shortcuts"]]
 
     def settings_view(self):
         with self._lock:

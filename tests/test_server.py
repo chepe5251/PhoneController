@@ -33,15 +33,41 @@ class FakeAdb:
         return True, "panel abierto"
 
 
+class FakeInbox:
+    def __init__(self, folder):
+        self.folder = folder
+
+    def resolve(self, name):
+        from phonecontroller import files
+        if files.safe_name(name) != name:
+            return None
+        path = self.folder / name
+        return path if path.is_file() else None
+
+
+class FakeNotes:
+    path = "notas.md"
+
+    def recent(self):
+        return [{"time": "2026-12-01 10:00", "text": "idea"}]
+
+
 class FakeAgent:
     def __init__(self):
+        import tempfile
+        from pathlib import Path
+        self._tmp = tempfile.TemporaryDirectory()
+        self.inbox = FakeInbox(Path(self._tmp.name))
+        self.notes = FakeNotes()
+        self.uploads = []
+        self.rang = 0
         self.config = FakeConfig()
         self.admin = security.AdminSessions()
         self.media = FakeMedia()
         self.adb = FakeAdb()
         self.actions = []
         self.panel_marks = 0
-        self.features = {"remote": True, "screen": True, "clipboard": True}
+        self.features = {"remote": True, "screen": True, "clipboard": True, "files": True}
         self.saved = None
         self.approvals = FakeApprovals()
         self.hook_calls = []
@@ -106,6 +132,32 @@ class FakeAgent:
 
     def request_shutdown(self):
         pass
+
+    def files_list(self):
+        return {"folder": str(self.inbox.folder), "files": []}
+
+    def file_upload(self, name, stream, length):
+        data = stream.read(length)
+        self.uploads.append((name, data))
+        return {"name": name, "size": len(data)}
+
+    def file_command(self, action, body):
+        return True, action
+
+    def watch(self, body):
+        return True, "vigilando"
+
+    def unwatch(self, body):
+        return True, "ok"
+
+    def set_brightness(self, body):
+        return True, 50
+
+    def notes_add(self, body):
+        return True, {"text": body.get("text")}
+
+    def ring(self):
+        self.rang += 1
 
 
 class ServerTests(unittest.TestCase):
@@ -298,6 +350,53 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.agent.last_after, 42)
         self.request("GET", "/api/state?after=basura", headers=self.panel())
         self.assertEqual(self.agent.last_after, -1)
+
+    # --- bandeja, notas, alertas
+    def test_upload(self):
+        body = b"\x00\x01binario"
+        headers = {**self.panel(), "Content-Type": "application/octet-stream", "X-File-Name": "foto%20%C3%B1.jpg"}
+        resp, out = self.request("POST", "/api/files", body, headers=headers)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(self.agent.uploads[-1], ("foto ñ.jpg", body))
+        resp, _ = self.request("POST", "/api/files", body, headers={"Content-Type": "application/octet-stream"})
+        self.assertEqual(resp.status, 403)
+        self.assertEqual(resp.getheader("Connection"), "close")
+        resp, _ = self.request("POST", "/api/files", body, headers={**headers, "Origin": "https://evil.com"})
+        self.assertEqual(resp.status, 403)
+
+    def test_download_is_attachment(self):
+        (self.agent.inbox.folder / "pagina.html").write_text("<script>alert(1)</script>", encoding="utf-8")
+        resp, body = self.request("GET", "/api/files/pagina.html", headers=self.panel())
+        self.assertEqual(resp.status, 200)
+        self.assertIn("attachment", resp.getheader("Content-Disposition"))
+        self.assertEqual(resp.getheader("Content-Type"), "application/octet-stream")
+        self.assertIn("sandbox", resp.getheader("Content-Security-Policy"))
+        for evil in ("/api/files/..%5Cconfig.json", "/api/files/..%2F..%2Fx", "/api/files/nada.txt"):
+            self.assertEqual(self.request("GET", evil, headers=self.panel())[0].status, 404, evil)
+        self.assertEqual(self.request("GET", "/api/files/pagina.html")[0].status, 403)
+
+    def test_files_feature_flag(self):
+        self.agent.features["files"] = False
+        try:
+            self.assertEqual(self.request("GET", "/api/files", headers=self.panel())[0].status, 403)
+            resp, _ = self.request("POST", "/api/files", b"x", headers={**self.panel(), "Content-Type": "application/octet-stream"})
+            self.assertEqual(resp.status, 403)
+        finally:
+            self.agent.features["files"] = True
+
+    def test_notes_watch_brightness(self):
+        resp, body = self.request("GET", "/api/notes", headers=self.panel())
+        self.assertEqual(json.loads(body)["notes"][0]["text"], "idea")
+        for path, payload in (("/api/notes", {"text": "x"}), ("/api/watch", {"name": "build"}),
+                              ("/api/unwatch", {"name": "build"}), ("/api/brightness", {"level": 50}),
+                              ("/api/files/delete", {"name": "a"}), ("/api/files/reveal", {"name": "a"})):
+            self.assertEqual(self.request("POST", path, payload, headers=self.panel())[0].status, 200, path)
+            self.assertEqual(self.request("POST", path, payload)[0].status, 403, path)
+
+    def test_ring_needs_admin(self):
+        self.assertEqual(self.request("POST", "/api/ring", {}, headers=self.panel())[0].status, 403)
+        self.assertEqual(self.request("POST", "/api/ring", {}, headers=self.admin())[0].status, 200)
+        self.assertEqual(self.agent.rang, 1)
 
     # --- administrador
     def test_admin_login_flow(self):

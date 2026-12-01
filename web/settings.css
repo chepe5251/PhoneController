@@ -47,6 +47,8 @@ input[type=text], input[type=search], input[type=number], input[type=time], sele
   height: 36px; padding: 0 10px; border-radius: 9px; background: var(--card2); border: 1px solid var(--line); outline: none; color: var(--fg); min-width: 0;
 }
 textarea { height: 60px; padding: 8px 10px; resize: vertical; }
+textarea.macro { height: 110px; font: 12.5px/1.45 "Cascadia Mono", Consolas, monospace; }
+code { font: 12px "Cascadia Mono", Consolas, monospace; color: var(--acc); }
 input:focus, select:focus, textarea:focus { border-color: rgba(56, 189, 248, .55); }
 input[type=range] { accent-color: var(--acc); }
 .btn {

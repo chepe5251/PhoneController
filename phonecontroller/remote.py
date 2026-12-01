@@ -30,6 +30,7 @@ REMOTE_KEYS = {
     "home", "end", "pageup", "pagedown", "f5", "f11", "win",
     "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+y", "ctrl+a", "ctrl+s", "ctrl+f", "ctrl+t", "ctrl+w",
     "ctrl+shift+t", "alt+tab", "alt+f4", "win+d", "win+tab", "ctrl+plus", "ctrl+minus",
+    "shift+f5", "b",
     "volume_up", "volume_down", "volume_mute", "media_play_pause", "media_next", "media_prev",
 }
 

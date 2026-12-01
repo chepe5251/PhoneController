@@ -12,15 +12,20 @@ El panel es una app web que se instala en el movil desde Chrome y se abre a **pa
 | Pagina | Contenido |
 |---|---|
 | **Inicio** | Reloj, fecha, medidores de CPU, RAM, GPU y disco con historial, clima, musica actual y resumen de Claude Code |
-| **Control** | Lo que suena (caratula, progreso, anterior/play/siguiente), volumen, silencio de altavoz y microfono, accesos directos configurables |
-| **Mando** | Touchpad (mover, clic, clic derecho con dos dedos, desplazar con dos dedos, mantener para arrastrar), teclado con dictado por voz, teclas especiales, **ver la pantalla del PC en directo y tocar para hacer clic ahi**, portapapeles compartido |
-| **Sistema** | Uso por nucleo, frecuencia, red en tiempo real, procesos que mas consumen, GPU y VRAM, discos y su actividad |
+| **Control** | Lo que suena (caratula, progreso, anterior/play/siguiente), volumen, silencio de altavoz y microfono, **brillo de la pantalla** (portatil y monitores con DDC/CI), accesos directos configurables, macros, y suspender, reiniciar o apagar manteniendo pulsado |
+| **Mando** | Touchpad (mover, clic, clic derecho con dos dedos, desplazar con dos dedos, mantener para arrastrar), teclado con dictado por voz, teclas especiales, **ver la pantalla del PC en directo y tocar para hacer clic ahi**, **modo presentacion** con cronometro, portapapeles compartido |
+| **Sistema** | Uso por nucleo, frecuencia, red en tiempo real, procesos que mas consumen, GPU y VRAM, discos y su actividad. **Toca un proceso y el movil te avisa cuando termine** (una compilacion, una exportacion...) |
 | **Claude** | Sesiones de Claude Code del PC: trabajando, usando una herramienta, posible espera de permiso o "te toca", con titulo, carpeta, rama y modelo. **Aprueba o deniega desde el movil los permisos que pide Claude Code**, viendo el comando o los cambios exactos. El movil vibra cuando una sesion te necesita |
 | **Enfoque** | Temporizador pomodoro con vibracion y sonido, y **"Hoy en el PC"**: tiempo de uso por aplicacion |
+| **Bandeja** | **Envia fotos y archivos del movil al PC** (o haz una foto y aparece en el PC) y **pasa archivos del PC al movil**. **Notas rapidas** dictadas que se guardan en un `.md` del PC |
 
-Ademas: atenuacion nocturna, pequeno desplazamiento periodico del contenido para evitar marcas
-en pantallas OLED, pantalla siempre encendida mientras esta enchufado, y reconexion automatica
-cuando desconectas y vuelves a conectar el cable.
+Ademas:
+
+- **Alertas** con vibracion: CPU o memoria altas durante varios minutos, poco disco o bateria del PC baja.
+- **GitHub** (opcional, con la CLI `gh`): PRs que esperan tu revision y el CI de tus PRs, con aviso cuando pasa o falla.
+- **Reloj ambiente** cuando el PC esta bloqueado o sin usar: un reloj grande y tenue que se mueve para no marcar la pantalla.
+- **Hacer sonar el movil** desde el PC para encontrarlo.
+- Atenuacion nocturna, pequeno desplazamiento periodico del contenido para pantallas OLED, pantalla encendida mientras esta enchufado y reconexion automatica del cable (incluso si adb se queda colgado).
 
 ## Requisitos
 
@@ -98,7 +103,9 @@ La configuracion se guarda en `%APPDATA%\PhoneController\config.json` y los regi
 - **Claude Code:** se lee solo el final de los archivos de sesion para saber su estado. Nunca se leen ni se envian los mensajes de la conversacion, y no se usan credenciales. Los avisos de los hooks llevan solo el tipo de aviso y el titulo de la sesion.
 - **Permisos de Claude Code:** estan desactivados por defecto y solo se activan desde la configuracion del PC. Con ellos activos, quien tenga el movil desbloqueado y enchufado puede aprobar acciones de Claude Code, aunque el **Mando** este desactivado. Para aprobar se muestra lo que Claude quiere hacer (comando, archivo y cambios). El hook tiene su propio token: el panel no puede hacerse pasar por Claude Code, y el hook no puede decidir.
 - **Tiempo de uso:** se guarda solo el nombre del programa activo, en `%LOCALAPPDATA%\PhoneController\usage`, y los archivos se borran a los 14 dias.
-- **Conexiones salientes:** solo el clima (Open-Meteo), si eliges una ciudad. No hay telemetria ni comprobacion de actualizaciones.
+- **Bandeja:** los archivos del movil van a `Descargas\PhoneController` y las notas a `Documentos\PhoneController\notas.md`. Los nombres se limpian para que no puedan salir de esa carpeta, y las descargas al movil se sirven siempre como adjunto (nunca se abren dentro del panel). Desde el movil se puede *mostrar* un archivo en el Explorador del PC, pero nunca ejecutarlo.
+- **Suspender, reiniciar y apagar** exigen mantener pulsado el boton, y el agente rechaza la orden si no llega confirmada. Reiniciar y apagar dan 10 segundos de margen; tienes "Cancelar apagado".
+- **Conexiones salientes:** el clima (Open-Meteo), solo si eliges una ciudad, y GitHub mediante tu `gh`, solo si activas esa funcion. No hay telemetria ni comprobacion de actualizaciones.
 
 ## Uso avanzado
 
@@ -109,7 +116,30 @@ python -I launcher.pyw status       # estado del agente y del movil
 python -I launcher.pyw open-phone   # abrir el panel en el movil
 python -I launcher.pyw stop         # detener el agente
 python -I launcher.pyw claude-hooks status|install|uninstall   # conexion con Claude Code
+python -I launcher.pyw ring         # hacer sonar el movil
 ```
+
+### Macros
+
+Un acceso de tipo **Macro** ejecuta varios pasos, uno por linea:
+
+```
+keys win+r
+wait 300
+text notepad
+keys enter
+```
+
+Pasos disponibles:
+
+- `keys` (combinacion de teclas);
+- `text` (escribe texto);
+- `wait` (milisegundos, 10-10000);
+- `app` (programa; los argumentos van tras `|`);
+- `url`;
+- `builtin` (una accion integrada, salvo suspender, reiniciar o apagar).
+
+Una macro admite hasta 40 pasos, y sus esperas pueden sumar como mucho 60 segundos.
 
 Enlaces directos a una pagina del panel: `http://127.0.0.1:8790/?p=2` abre Mando. Los numeros van
 de 0 a 5: Inicio, Control, Mando, Sistema, Claude y Enfoque.

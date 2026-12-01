@@ -22,6 +22,7 @@
     <button class="nav-btn" data-page="3" data-icon="cpu"><span>Sistema</span></button>
     <button class="nav-btn" data-page="4" data-icon="sparkle"><span>Claude</span><i class="nav-badge" id="claudeBadge" hidden></i></button>
     <button class="nav-btn" data-page="5" data-icon="timer"><span>Enfoque</span></button>
+    <button class="nav-btn" data-page="6" data-icon="tray"><span>Bandeja</span></button>
   </nav>
 
   <main class="pages" id="pages">
@@ -100,6 +101,13 @@
             <span class="vol-val" id="volVal">--</span>
           </div>
           <button class="round" id="micBtn" data-icon="mic" aria-label="Microfono"></button>
+          <div class="bright-row" id="brightRow" hidden>
+            <span class="bright-icon" data-icon="sun"></span>
+            <div class="vol">
+              <input type="range" id="bright" min="0" max="100" step="5" value="0" aria-label="Brillo">
+              <span class="vol-val" id="brightVal">--</span>
+            </div>
+          </div>
         </div>
       </div>
       <div class="card ctl-right">
@@ -114,6 +122,7 @@
         <div class="seg" role="tablist">
           <button class="seg-btn active" data-mode="pad" data-icon="mouse">Touchpad</button>
           <button class="seg-btn" data-mode="screen" data-icon="desktop">Pantalla</button>
+          <button class="seg-btn" data-mode="slides" data-icon="video">Presentacion</button>
           <span class="seg-spacer"></span>
           <button class="chip-mini" id="liveBtn" data-icon="refresh" hidden>En vivo</button>
         </div>
@@ -126,6 +135,20 @@
             <i class="screen-cursor" id="screenCursor"></i>
           </div>
           <div class="screen-hint" id="screenHint">Toca la imagen para hacer clic ahí · mantén para clic derecho</div>
+        </div>
+        <div class="slides" id="slidesView" hidden>
+          <button class="slide-big" data-key="left" data-icon="prev" aria-label="Diapositiva anterior"></button>
+          <div class="slide-mid">
+            <div class="slide-timer" id="slideTimer">00:00</div>
+            <div class="slide-ctl">
+              <button data-key="f5">Empezar</button>
+              <button data-key="shift+f5">Desde aqui</button>
+              <button data-key="b">Negro</button>
+              <button data-key="esc">Terminar</button>
+            </div>
+            <button class="slide-reset" id="slideReset">Reiniciar tiempo</button>
+          </div>
+          <button class="slide-big next" data-key="right" data-icon="next" aria-label="Diapositiva siguiente"></button>
         </div>
         <div class="pad-buttons" id="padButtons">
           <button class="pad-btn" data-mouse="left">Izquierdo</button>
@@ -183,7 +206,7 @@
         </div>
       </div>
       <div class="card sys-procs">
-        <div class="card-head"><span data-icon="activity">Procesos</span><small>CPU · memoria</small></div>
+        <div class="card-head"><span data-icon="activity">Procesos</span><small>toca uno: aviso al terminar</small></div>
         <div class="procs" id="procs"></div>
       </div>
       <div class="card sys-gpu">
@@ -244,10 +267,44 @@
         <div class="usage" id="usage"></div>
       </div>
     </section>
+
+    <!-- BANDEJA -->
+    <section class="page page-inbox" aria-label="Bandeja">
+      <div class="card inbox-card">
+        <div class="card-head"><span data-icon="tray">Archivos</span><small id="inboxFolder">Descargas\PhoneController</small></div>
+        <div class="upload-row">
+          <label class="upload-btn"><input type="file" id="fileInput" multiple hidden><span data-icon="up">Enviar al PC</span></label>
+          <label class="upload-btn"><input type="file" id="photoInput" accept="image/*" capture="environment" hidden><span data-icon="camera">Hacer foto</span></label>
+        </div>
+        <div class="upload-progress" id="uploadProgress" hidden><div class="bar"><i id="uploadBar"></i></div><small id="uploadText"></small></div>
+        <div class="files" id="files"></div>
+        <div class="feature-off" id="filesOff" hidden>La bandeja esta desactivada en la configuracion del PC.</div>
+      </div>
+      <div class="card notes-card">
+        <div class="card-head"><span data-icon="file">Notas rapidas</span><small>se guardan en el PC</small></div>
+        <form class="note-form" id="noteForm">
+          <textarea id="noteText" rows="3" maxlength="4000" placeholder="Escribe o dicta una idea…"></textarea>
+          <button class="round small" type="submit" data-icon="check" aria-label="Guardar nota"></button>
+        </form>
+        <div class="notes" id="notes"></div>
+      </div>
+    </section>
   </main>
 </div>
 
 <div class="dim" id="dim"></div>
+<div class="ambient" id="ambient" hidden>
+  <div class="amb-box" id="ambBox">
+    <div class="amb-time" id="ambTime">--:--</div>
+    <div class="amb-date" id="ambDate"></div>
+    <div class="amb-info" id="ambInfo"></div>
+  </div>
+</div>
+<div class="ringer" id="ringAlert" hidden>
+  <span class="ring-icon" data-icon="phone"></span>
+  <b>¡Aqui estoy!</b>
+  <span>Toca la pantalla para parar</span>
+</div>
 <div class="offline" id="offline" hidden>
   <div class="off-box">
     <span class="off-icon" data-icon="plug"></span>

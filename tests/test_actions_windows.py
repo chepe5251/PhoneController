@@ -85,9 +85,13 @@ class SystemTests(unittest.TestCase):
     def test_monitor_samples(self):
         mon = system.SystemMonitor(interval=0.3)
         mon.start()
-        time.sleep(1.2)
-        mon.stop()
+        # Crear los contadores de Windows puede tardar con el PC ocupado: esperar a la primera muestra
+        deadline = time.time() + 6
         snap = mon.snapshot()
+        while "cpu" not in snap and time.time() < deadline:
+            time.sleep(0.2)
+            snap = mon.snapshot()
+        mon.stop()
         for key in ("cpu", "mem", "drives", "history", "procs", "host", "threads"):
             self.assertIn(key, snap)
         self.assertTrue(snap["history"]["cpu"])

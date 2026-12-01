@@ -65,9 +65,32 @@ class ActionRunner:
             keys.send_combo(value)
         elif kind == "text":
             keys.type_text(value)
+        elif kind == "macro":
+            from .config import parse_macro
+            steps = parse_macro(value)
+            threading.Thread(target=self._run_macro, args=(item["label"], steps), daemon=True).start()
         else:
             raise ActionError("tipo de acceso desconocido")
         return item["label"]
+
+    def _run_macro(self, label, steps):
+        try:
+            for kind, arg, args in steps:
+                if kind == "keys":
+                    keys.send_combo(arg)
+                elif kind == "text":
+                    keys.type_text(arg)
+                elif kind == "wait":
+                    time.sleep(int(arg) / 1000)
+                elif kind == "app":
+                    self._launch(arg, args)
+                elif kind == "url":
+                    os.startfile(arg)  # noqa: S606 - validada al guardar
+                elif kind == "builtin":
+                    self.run_builtin(arg, debounce=False)
+                time.sleep(0.05)
+        except Exception:  # noqa: BLE001 - una macro rota no debe tumbar el agente
+            log.exception("la macro %s fallo", label)
 
     def run_builtin(self, name, debounce=True):
         if name not in catalog.BUILTIN_ACTIONS:
@@ -122,6 +145,26 @@ class ActionRunner:
 
     def _b_windows_settings(self):
         os.startfile("ms-settings:")  # noqa: S606
+
+    def _b_sleep(self):
+        # Pequena espera para que la respuesta llegue al movil antes de suspender
+        def go():
+            time.sleep(1.0)
+            ctypes.WinDLL("powrprof").SetSuspendState(False, False, False)
+        threading.Thread(target=go, daemon=True).start()
+
+    def _shutdown(self, *args):
+        exe = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "shutdown.exe")
+        subprocess.run([exe, *args], capture_output=True, timeout=10, creationflags=0x08000000)
+
+    def _b_restart(self):
+        self._shutdown("/r", "/t", "10", "/c", "PhoneController: reinicio en 10 s (cancelalo desde el movil)")
+
+    def _b_shutdown(self):
+        self._shutdown("/s", "/t", "10", "/c", "PhoneController: apagado en 10 s (cancelalo desde el movil)")
+
+    def _b_cancel_shutdown(self):
+        self._shutdown("/a")
 
     # -- programas --------------------------------------------------------------
     def _launch(self, target, args=""):

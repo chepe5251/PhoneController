@@ -227,6 +227,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error(403, "el portapapeles esta desactivado en la configuracion del PC")
                 ok, text = self.agent.clipboard_get()
                 return self._json(200 if ok else 409, {"ok": ok, "text" if ok else "error": text})
+            if route == "/api/files" or route.startswith("/api/files/") or route == "/api/notes":
+                if not self._is_panel():
+                    return self._error(403, "token no valido")
+                if route == "/api/notes":
+                    return self._json(200, {"ok": True, "notes": self.agent.notes.recent(), "path": str(self.agent.notes.path)})
+                if not self.agent.feature("files"):
+                    return self._error(403, "la bandeja esta desactivada en la configuracion del PC")
+                if route == "/api/files":
+                    return self._json(200, {"ok": True, **self.agent.files_list()})
+                return self._download(urllib.parse.unquote(route[len("/api/files/"):]))
             if route == "/api/settings":
                 if not self._is_admin():
                     return self._error(403, "se necesita acceso de administrador")
@@ -249,6 +259,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self._host_ok() or not self._write_ok():
                 return
             route = urllib.parse.urlsplit(self.path).path
+            if route == "/api/files":
+                return self._upload()
             try:
                 # Las peticiones del hook pueden traer el contenido de un archivo entero
                 body = self._read_json(MAX_HOOK_BODY if route.startswith("/api/hook/") else MAX_BODY)
@@ -289,6 +301,23 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error(403, "token no valido")
                 ok, result = self.agent.set_audio(body)
                 return self._json(200 if ok else 400, {"ok": ok, "audio" if ok else "error": result})
+            if route in ("/api/watch", "/api/unwatch", "/api/brightness", "/api/notes",
+                         "/api/files/delete", "/api/files/reveal"):
+                if not self._is_panel():
+                    return self._error(403, "token no valido")
+                if route == "/api/watch":
+                    ok, msg = self.agent.watch(body)
+                elif route == "/api/unwatch":
+                    ok, msg = self.agent.unwatch(body)
+                elif route == "/api/brightness":
+                    ok, msg = self.agent.set_brightness(body)
+                elif route == "/api/notes":
+                    ok, msg = self.agent.notes_add(body)
+                else:
+                    if not self.agent.feature("files"):
+                        return self._error(403, "la bandeja esta desactivada en la configuracion del PC")
+                    ok, msg = self.agent.file_command(route.rsplit("/", 1)[1], body)
+                return self._json(200 if ok else 400, {"ok": ok, "message" if ok else "error": msg})
             if route == "/api/remote":
                 if not self._is_panel():
                     return self._error(403, "token no valido")
@@ -313,6 +342,9 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/phone/open":
                 ok, msg = self.agent.adb.open_panel()
                 return self._json(200 if ok else 400, {"ok": ok, "message" if ok else "error": msg})
+            if route == "/api/ring":
+                self.agent.ring()
+                return self._json(200, {"ok": True})
             if route == "/api/claude-hooks":
                 ok, result = self.agent.claude_hooks(body.get("action", "status"))
                 return self._json(200 if ok else 409, {"ok": ok, "hooks" if ok else "error": result})
@@ -329,6 +361,40 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:  # noqa: BLE001
             log.exception("error en POST %s", self.path)
             self._safe_500()
+
+    # -- bandeja de archivos ------------------------------------------------------------
+    def _upload(self):
+        """Subida desde el movil: cuerpo binario con el nombre en X-File-Name (codificado)."""
+        if not self._is_panel():
+            return self._error(403, "token no valido")
+        if not self.agent.feature("files"):
+            return self._error(403, "la bandeja esta desactivada en la configuracion del PC")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._error(400, "Content-Length no valido")
+        name = urllib.parse.unquote(self.headers.get("X-File-Name") or "archivo")
+        try:
+            info = self.agent.file_upload(name, self.rfile, length)
+        except ValueError as exc:
+            return self._error(400, str(exc))
+        except OSError as exc:
+            log.warning("no se pudo guardar la subida: %s", exc)
+            return self._error(500, "no se pudo guardar el archivo en el PC")
+        self._body_read = True
+        return self._json(200, {"ok": True, "file": info})
+
+    def _download(self, name):
+        path = self.agent.inbox.resolve(name)
+        if not path:
+            return self._error(404, "ese archivo no esta en la bandeja")
+        data = path.read_bytes()
+        quoted = urllib.parse.quote(path.name)
+        # Siempre como adjunto: nunca se muestra dentro del panel (un .html no podria leer el token)
+        self._send(200, data, "application/octet-stream", headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quoted}",
+            "Content-Security-Policy": "sandbox; default-src 'none'"})
+        return None
 
     def _safe_500(self):
         try:

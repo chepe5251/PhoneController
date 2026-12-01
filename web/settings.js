@@ -3,13 +3,14 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   const icon = window.PCIcons.icon;
-  const TYPE_LABELS = { builtin: "Accion", url: "Web o enlace", app: "Programa", keys: "Teclas", text: "Texto" };
+  const TYPE_LABELS = { builtin: "Accion", url: "Web o enlace", app: "Programa", keys: "Teclas", text: "Texto", macro: "Macro" };
   const TYPE_HELP = {
     builtin: "Acciones del sistema listas para usar.",
     url: "https://..., ms-settings:, spotify:, mailto:... (no se permiten file: ni javascript:)",
     app: "Ruta a un .exe, un acceso directo .lnk, una carpeta o un nombre como notepad.exe",
     keys: "Ejemplos: ctrl+shift+esc, win+e, alt+tab, f5, ctrl+plus",
-    text: "Se escribe en la ventana activa del PC (hasta 2000 caracteres)."
+    text: "Se escribe en la ventana activa del PC (hasta 2000 caracteres).",
+    macro: "Un paso por linea: keys ctrl+c · text hola · wait 500 · app notepad.exe | args · url https://... · builtin show_desktop"
   };
 
   let token = "";
@@ -117,6 +118,7 @@
   function valueEditor(sc, i) {
     if (sc.type === "builtin") return '<select data-i="' + i + '" data-k="value">' + builtinOptions(sc.value) + "</select>";
     if (sc.type === "text") return '<textarea data-i="' + i + '" data-k="value" maxlength="2000" placeholder="Texto a escribir">' + esc(sc.value) + "</textarea>";
+    if (sc.type === "macro") return '<textarea class="macro" data-i="' + i + '" data-k="value" rows="5" placeholder="keys win+d&#10;wait 300&#10;app notepad.exe">' + esc(sc.value) + "</textarea>";
     const ph = { url: "https://…", app: "C:\\Ruta\\programa.exe o notepad.exe", keys: "ctrl+shift+esc" }[sc.type];
     let html = '<input type="text" data-i="' + i + '" data-k="value" value="' + esc(sc.value) + '" placeholder="' + esc(ph) + '">';
     if (sc.type === "app") html += '<input type="text" data-i="' + i + '" data-k="args" value="' + esc(sc.args || "") + '" placeholder="Argumentos (opcional)">';
@@ -154,7 +156,7 @@
     const sc = draft.shortcuts[+el.dataset.i];
     if (el.dataset.k === "type") {
       sc.type = el.value;
-      sc.value = el.value === "builtin" ? catalog.builtins[0].id : "";
+      sc.value = el.value === "builtin" ? catalog.builtins[0].id : el.value === "macro" ? "keys win+d\nwait 300\ntext hola" : "";
       delete sc.args;
       renderShortcuts();
     } else {
@@ -317,6 +319,10 @@
       renderHooks(r.claude_hooks);
     } catch (e) { /* se reintenta */ }
   }
+
+  $("ringPhone").addEventListener("click", async () => {
+    try { await api("/api/ring", {}); toast("Haciendo sonar el movil (si el panel esta abierto)"); } catch (e) { toast(e.message, true); }
+  });
 
   $("openPhone").addEventListener("click", async () => {
     try { const r = await api("/api/phone/open", {}); toast(r.message); } catch (e) { toast(e.message, true); }

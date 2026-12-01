@@ -68,6 +68,26 @@ def idle_seconds():
     return ((_k32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0
 
 
+def is_locked():
+    """True si la sesion esta bloqueada (pantalla de bloqueo o escritorio seguro)."""
+    hwnd = _user32.GetForegroundWindow()
+    if not hwnd:
+        return True
+    pid = wintypes.DWORD()
+    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    handle = _k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if not handle:
+        return False
+    try:
+        size = wintypes.DWORD(1024)
+        buf = ctypes.create_unicode_buffer(size.value)
+        if not _k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return False
+        return os.path.basename(buf.value).lower() in ("lockapp.exe", "logonui.exe")
+    finally:
+        _k32.CloseHandle(handle)
+
+
 def friendly_name(exe):
     base = os.path.splitext(os.path.basename(exe))[0].lower()
     if base in FRIENDLY:

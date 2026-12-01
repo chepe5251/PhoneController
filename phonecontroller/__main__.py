@@ -219,6 +219,16 @@ def cmd_stop(args):
     return 1
 
 
+def cmd_ring(args):
+    config = _load_config()
+    if not _running(config.port):
+        print("PhoneController no esta en marcha")
+        return 1
+    _api(config.port, "/api/ring", token=config.admin_token, body={})
+    print("Haciendo sonar el movil")
+    return 0
+
+
 def cmd_claude_hooks(args):
     from . import claude_setup
     try:
@@ -261,6 +271,7 @@ def main(argv=None):
     sub.add_parser("stop", help="detiene el agente", parents=[common])
     icon = sub.add_parser("make-icon", help="genera el icono .ico", parents=[common])
     icon.add_argument("path")
+    sub.add_parser("ring", help="hace sonar el movil", parents=[common])
     hooks = sub.add_parser("claude-hooks", help="conecta o desconecta Claude Code", parents=[common])
     hooks.add_argument("action", choices=("install", "uninstall", "status"))
     args = parser.parse_args(argv)
@@ -269,7 +280,7 @@ def main(argv=None):
     setup_logging(args.verbose)
     handlers = {"run": cmd_run, "settings": cmd_settings, "open-phone": cmd_open_phone,
                 "status": cmd_status, "stop": cmd_stop, "make-icon": cmd_make_icon,
-                "claude-hooks": cmd_claude_hooks}
+                "claude-hooks": cmd_claude_hooks, "ring": cmd_ring}
     try:
         return handlers[args.command](args)
     except Exception:  # noqa: BLE001

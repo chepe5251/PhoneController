@@ -40,7 +40,7 @@ class ConfigTests(unittest.TestCase):
     def test_public_shortcuts_hide_values(self):
         c = cfg.Config(self.path)
         for item in c.public_shortcuts():
-            self.assertEqual(set(item), {"id", "label", "icon"})
+            self.assertEqual(set(item), {"id", "label", "icon", "confirm"})
 
     def test_settings_view_has_no_tokens(self):
         view = cfg.Config(self.path).settings_view()

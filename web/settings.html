@@ -24,6 +24,7 @@
     <div class="devices" id="devices"></div>
     <div class="row-actions">
       <button class="btn primary" id="openPhone">Abrir panel en el movil</button>
+      <button class="btn" id="ringPhone">Hacer sonar el movil</button>
     </div>
     <div class="grid2">
       <label class="toggle"><input type="checkbox" data-path="adb.enabled"><span>Usar adb (conexion USB)</span></label>
@@ -50,6 +51,8 @@
       <label class="toggle"><input type="checkbox" data-path="features.screen"><span><b>Ver la pantalla</b> del PC en el movil</span></label>
       <label class="toggle"><input type="checkbox" data-path="features.clipboard"><span><b>Portapapeles</b> compartido (texto)</span></label>
       <label class="toggle"><input type="checkbox" data-path="features.usage"><span><b>Hoy en el PC</b> · tiempo por aplicacion (se guarda solo aqui)</span></label>
+      <label class="toggle"><input type="checkbox" data-path="features.files"><span><b>Bandeja</b> · pasar archivos entre el movil y Descargas\PhoneController</span></label>
+      <label class="toggle"><input type="checkbox" data-path="features.github"><span><b>GitHub</b> · tus PRs y su CI con la CLI <code>gh</code> (usa tu sesion de gh)</span></label>
       <label class="toggle"><input type="checkbox" data-path="claude.enabled"><span><b>Claude Code</b> · estado de las sesiones</span></label>
       <label class="toggle"><input type="checkbox" data-path="features.claude_alerts"><span>Vibrar cuando una sesion de Claude te necesita</span></label>
       <label class="field"><span>Mostrar sesiones de Claude de los ultimos (minutos)</span><input type="number" min="5" max="1440" data-path="claude.recent_minutes" data-type="int"></label>
@@ -70,6 +73,23 @@
     <div class="grid2">
       <label class="toggle"><input type="checkbox" data-path="approvals.enabled"><span><b>Aprobar desde el movil</b></span></label>
       <label class="field"><span>Esperar la respuesta del movil (segundos)</span><input type="number" min="20" max="300" data-path="approvals.timeout" data-type="int"></label>
+    </div>
+  </section>
+
+  <section class="card" id="secAlerts">
+    <h2>Alertas</h2>
+    <p class="hint">El movil vibra y muestra un aviso. Cada alerta se repite como mucho cada 30 minutos.
+      Ademas, en la pagina Sistema del movil puedes tocar un proceso para que te avise cuando termine.</p>
+    <div class="grid2">
+      <label class="toggle"><input type="checkbox" data-path="alerts.cpu"><span>CPU alta</span></label>
+      <label class="field"><span>Umbral de CPU (%)</span><input type="number" min="50" max="100" data-path="alerts.cpu_threshold" data-type="int"></label>
+      <label class="toggle"><input type="checkbox" data-path="alerts.ram"><span>Memoria alta</span></label>
+      <label class="field"><span>Umbral de memoria (%)</span><input type="number" min="50" max="100" data-path="alerts.ram_threshold" data-type="int"></label>
+      <label class="field"><span>Durante al menos (minutos)</span><input type="number" min="1" max="60" data-path="alerts.minutes" data-type="int"></label>
+      <label class="toggle"><input type="checkbox" data-path="alerts.disk"><span>Poco espacio en disco</span></label>
+      <label class="field"><span>Menos de (GB libres)</span><input type="number" min="1" max="500" data-path="alerts.disk_free_gb" data-type="int"></label>
+      <label class="toggle"><input type="checkbox" data-path="alerts.battery"><span>Bateria del PC baja (sin cargador)</span></label>
+      <label class="field"><span>Por debajo de (%)</span><input type="number" min="5" max="80" data-path="alerts.battery_pct" data-type="int"></label>
     </div>
   </section>
 
@@ -100,6 +120,8 @@
       <label class="field"><span>Oscurecer (<b id="dimVal">60</b> %)</span><input type="range" min="10" max="90" data-path="panel.dim_level" data-type="int"></label>
       <label class="toggle"><input type="checkbox" data-path="panel.pixel_shift"><span>Mover un poco el contenido cada 2 min (evita marcas en pantallas OLED)</span></label>
       <label class="toggle"><input type="checkbox" data-path="panel.clock_seconds"><span>Mostrar segundos en el reloj</span></label>
+      <label class="toggle"><input type="checkbox" data-path="panel.ambient"><span>Reloj ambiente cuando el PC esta bloqueado o sin usar</span></label>
+      <label class="field"><span>PC sin usar durante (minutos)</span><input type="number" min="1" max="120" data-path="panel.ambient_minutes" data-type="int"></label>
     </div>
   </section>
 

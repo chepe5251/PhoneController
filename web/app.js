@@ -409,15 +409,47 @@
     mic.classList.toggle("on", !!a.mic_muted);
     setIcon(mic, a.mic_muted ? "mic-off" : "mic");
 
+    const b = s.brightness || {};
+    $("brightRow").hidden = !b.available;
+    if (b.available && !brightDragging && Date.now() - brightSentAt > 3000 && b.level != null) {
+      $("bright").value = b.level;
+      updateBrightUi(b.level);
+    }
+
     const list = s.shortcuts || [];
     const sig = JSON.stringify(list);
     if (sig !== shortcutSig) {
       shortcutSig = sig;
       $("shortcuts").innerHTML = list.length
-        ? list.map((x) => '<button class="sc" data-sc="' + esc(x.id) + '">' + icon(x.icon) + "<span>" + esc(x.label) + "</span></button>").join("")
+        ? list.map((x) => x.confirm
+          ? '<button class="sc confirm" data-hold="' + esc(x.id) + '">' + icon(x.icon) + "<span>" + esc(x.label) +
+            '</span><small class="hold-hint">mantener</small></button>'
+          : '<button class="sc" data-sc="' + esc(x.id) + '">' + icon(x.icon) + "<span>" + esc(x.label) + "</span></button>").join("")
         : '<div class="empty">No hay accesos directos. Anadelos desde la configuracion del PC.</div>';
     }
   }
+
+  let brightDragging = false;
+  let brightSentAt = 0;
+  let brightTimer = null;
+
+  function updateBrightUi(v) {
+    $("bright").style.setProperty("--p", v + "%");
+    setText($("brightVal"), String(Math.round(v)));
+  }
+
+  function sendBrightness() {
+    brightSentAt = Date.now();
+    api("/api/brightness", { body: { level: +$("bright").value }, timeout: 15000 }).catch((err) => toast(err.message, true));
+  }
+
+  $("bright").addEventListener("input", () => {
+    brightDragging = true;
+    updateBrightUi(+$("bright").value);
+    clearTimeout(brightTimer);
+    brightTimer = setTimeout(sendBrightness, 350);  // cambiar el brillo tarda un poco: no saturar
+  });
+  $("bright").addEventListener("change", () => { setTimeout(() => { brightDragging = false; }, 1500); });
 
   function updateVolUi(v) {
     const vol = $("vol");
@@ -466,8 +498,10 @@
     if (current === PAGE_SYSTEM) drawNet();
 
     const procs = s.procs || [];
+    const watchedNames = new Set((s.watches || []).map((w) => w.name));
     const ph = procs.map((p) =>
-      '<div class="proc"><span>' + esc(p.name) + '</span><span class="' + (p.cpu >= 20 ? "hot" : "") + '">' +
+      '<div class="proc' + (watchedNames.has(p.name.toLowerCase()) ? " watched" : "") + '" data-proc="' + esc(p.name) +
+      '" title="Toca para que te avise cuando termine"><span>' + esc(p.name) + '</span><span class="' + (p.cpu >= 20 ? "hot" : "") + '">' +
       p.cpu.toFixed(1) + "%</span><span>" + fmtBytes(p.mem, 0) + "</span></div>").join("");
     if ($("procs").innerHTML !== ph) $("procs").innerHTML = ph || '<div class="empty">Sin datos</div>';
 
@@ -567,10 +601,28 @@
     }
     setText($("claudeSummary"), summary);
     const hist = s.approvals_history || [];
+    const gh = s.github;
     const sig = JSON.stringify([list.map((x) => [x.id, x.state, x.tool, x.title, x.branch, x.model, fmtAge(x.age)]),
-      hist.map((h) => [h.t, h.outcome])]);
+      hist.map((h) => [h.t, h.outcome]), gh]);
     if (sig === sessionsSig) return;
     sessionsSig = sig;
+    let ghHtml = "";
+    if (gh) {
+      const row = (pr, extra) => '<a class="gh-row" href="' + esc(pr.url) + '" target="_blank" rel="noopener">' + extra +
+        '<span class="g-t">' + esc(pr.title) + "</span><small>" + esc(pr.repo.split("/").pop()) + "#" + pr.number + "</small></a>";
+      ghHtml = '<div class="card gh-card"><div class="card-head"><span>' + icon("pr") + "GitHub" +
+        (gh.login ? " · @" + esc(gh.login) : "") + "</span><small>" + (gh.error ? esc(gh.error) : "se actualiza cada 3 min") + "</small></div>";
+      if (!gh.error) {
+        if ((gh.review || []).length) {
+          ghHtml += '<div class="gh-sub">Esperan tu revision (' + gh.review_count + ")</div>" +
+            gh.review.map((pr) => row(pr, '<span class="ci PENDING"></span>')).join("");
+        }
+        ghHtml += '<div class="gh-sub">Tus PRs abiertos</div>' + ((gh.mine || []).length
+          ? gh.mine.map((pr) => row(pr, '<span class="ci ' + esc(pr.ci || "") + '" title="' + esc(pr.ci || "sin CI") + '"></span>')).join("")
+          : '<div class="ap-row"><span>No tienes PRs abiertos</span></div>');
+      }
+      ghHtml += "</div>";
+    }
     const histHtml = hist.length ? '<div class="card ap-hist"><div class="card-head"><span>' + icon("check") +
       "Permisos recientes</span><small>respondidos desde el movil o el PC</small></div>" +
       hist.map((h) => {
@@ -594,7 +646,7 @@
         '<div class="sess-meta">' + meta.join("") + "</div>" +
         (hint ? '<div class="sess-hint">' + esc(hint) + "</div>" : "") +
         "</div>";
-    }).join("") + histHtml : '<div class="empty">' + esc(summary) + "</div>" + histHtml;
+    }).join("") + ghHtml + histHtml : '<div class="empty">' + esc(summary) + "</div>" + ghHtml + histHtml;
   }
 
   // ---------------------------------------------------------------- sonido
@@ -627,11 +679,12 @@
   }
 
   // ---------------------------------------------------------------- avisos (eventos)
-  const EVENT_ICON = { claude: "sparkle", process: "check", alert: "bolt", ring: "phone", file: "download" };
+  const EVENT_ICON = { claude: "sparkle", process: "check", alert: "bolt", ring: "phone", file: "download", github: "pr" };
 
   function showEvent(e) {
     const f = (state && state.features) || {};
     if (e.kind === "claude" && f.claude_alerts === false) return;
+    if (e.kind === "ring") { startRing(); return; }
     const box = $("banners");
     const el = document.createElement("div");
     el.className = "banner " + (e.kind === "claude" ? "claude" : esc(e.level || "info"));
@@ -857,6 +910,7 @@
     $("pad").hidden = !remoteOn || remoteMode !== "pad";
     $("padButtons").hidden = !remoteOn || remoteMode !== "pad";
     $("screenView").hidden = !remoteOn || remoteMode !== "screen";
+    $("slidesView").hidden = !remoteOn || remoteMode !== "slides";
     $("kbForm").hidden = !remoteOn;
     $("keys").hidden = !remoteOn;
     document.querySelector(".kb-card").hidden = !remoteOn && f.clipboard === false;
@@ -989,6 +1043,20 @@
     b.addEventListener("pointercancel", release);
     b.addEventListener("pointerleave", release);
   });
+
+  // --- presentacion
+  let slideStart = null;
+  $("slidesView").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-key]");
+    if (!b) return;
+    vibrate(b.classList.contains("slide-big") ? 15 : 8);
+    remoteSend({ type: "key", key: b.dataset.key });
+    if ((b.dataset.key === "f5" || b.dataset.key === "shift+f5") && !slideStart) slideStart = Date.now();
+  });
+  $("slideReset").addEventListener("click", () => { slideStart = null; setText($("slideTimer"), "00:00"); });
+  setInterval(() => {
+    if (slideStart) setText($("slideTimer"), fmtDur((Date.now() - slideStart) / 1000).padStart(5, "0"));
+  }, 1000);
 
   // --- teclado
   $("kbForm").addEventListener("submit", (e) => {
@@ -1134,6 +1202,213 @@
   }
 
   window.addEventListener("resize", placeCursor);
+
+  // ---------------------------------------------------------------- BANDEJA
+  const PAGE_INBOX = 6;
+  let filesSig = "";
+  let notesSig = "";
+  let inboxLoaded = 0;
+
+  function fmtWhen(epochSec) {
+    const d = new Date(epochSec * 1000);
+    const today = new Date().toDateString() === d.toDateString();
+    return today ? d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString("es", { day: "numeric", month: "short" });
+  }
+
+  async function loadInbox() {
+    inboxLoaded = Date.now();
+    const f = (state && state.features) || {};
+    $("filesOff").hidden = f.files !== false;
+    try {
+      if (f.files !== false) {
+        const r = await api("/api/files");
+        setText($("inboxFolder"), r.folder.replace(/^.*\\(Downloads|Descargas)\\/i, "$1\\"));
+        const sig = JSON.stringify(r.files);
+        if (sig !== filesSig) {
+          filesSig = sig;
+          $("files").innerHTML = r.files.length ? r.files.map((x) =>
+            '<div class="file-row" data-file="' + esc(x.name) + '"><span class="f-text"><b>' + esc(x.name) + "</b><small>" +
+            fmtBytes(x.size, 1) + " · " + fmtWhen(x.mtime) + '</small></span>' +
+            '<button class="icon-btn" data-fact="get" aria-label="Guardar en el movil">' + icon("download") + "</button>" +
+            '<button class="icon-btn" data-fact="reveal" aria-label="Mostrar en el PC">' + icon("eye") + "</button>" +
+            '<button class="icon-btn danger" data-fact="delete" aria-label="Borrar">' + icon("trash") + "</button></div>").join("")
+            : '<div class="empty">Vacia. Envia fotos o archivos desde aqui, o deja archivos en la carpeta del PC para pasarlos al movil.</div>';
+        }
+      }
+      const n = await api("/api/notes");
+      const nsig = JSON.stringify(n.notes);
+      if (nsig !== notesSig) {
+        notesSig = nsig;
+        $("notes").innerHTML = n.notes.length ? n.notes.map((x, i) =>
+          '<div class="note" data-note="' + i + '"><small><span>' + esc(x.time) + "</span><span>" +
+          '<button class="icon-btn" data-nact="pc" aria-label="Copiar en el PC">' + icon("copy") + "</button></span></small><p>" +
+          esc(x.text) + "</p></div>").join("") : '<div class="empty">Sin notas todavia.</div>';
+        $("notes").dataset.items = JSON.stringify(n.notes.map((x) => x.text));
+      }
+    } catch (e) { /* se reintenta al volver a la pagina */ }
+  }
+
+  function uploadFiles(list) {
+    const files = Array.from(list || []);
+    if (!files.length) return;
+    const bar = $("uploadBar"), text = $("uploadText"), box = $("uploadProgress");
+    box.hidden = false;
+    let index = 0;
+    const next = () => {
+      if (index >= files.length) {
+        setTimeout(() => { box.hidden = true; }, 1500);
+        loadInbox();
+        return;
+      }
+      const file = files[index++];
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/files");
+      xhr.setRequestHeader("X-PC-Token", TOKEN);
+      xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name || "foto.jpg"));
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) bar.style.width = (100 * e.loaded / e.total).toFixed(1) + "%";
+        setText(text, (files.length > 1 ? index + "/" + files.length + " · " : "") + file.name + " · " + fmtBytes(e.loaded, 1));
+      };
+      xhr.onload = () => {
+        let msg = "";
+        try { msg = JSON.parse(xhr.responseText).error || ""; } catch (err) { /* sin cuerpo */ }
+        if (xhr.status === 200) { vibrate(20); toast("✓ " + file.name + " esta en el PC"); } else toast(msg || "No se pudo enviar " + file.name, true);
+        next();
+      };
+      xhr.onerror = () => { toast("Se corto el envio de " + file.name, true); next(); };
+      bar.style.width = "0%";
+      xhr.send(file);
+    };
+    next();
+  }
+
+  $("fileInput").addEventListener("change", (e) => { uploadFiles(e.target.files); e.target.value = ""; });
+  $("photoInput").addEventListener("change", (e) => { uploadFiles(e.target.files); e.target.value = ""; });
+
+  $("files").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-fact]");
+    if (!b) return;
+    const name = b.closest("[data-file]").dataset.file;
+    vibrate(10);
+    try {
+      if (b.dataset.fact === "get") {
+        const res = await fetch("/api/files/" + encodeURIComponent(name), { headers: { "X-PC-Token": TOKEN } });
+        if (!res.ok) throw new Error("No se pudo descargar");
+        const url = URL.createObjectURL(await res.blob());
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        toast("Guardando " + name + " en el movil");
+      } else if (b.dataset.fact === "delete") {
+        if (!confirm("¿Borrar " + name + " del PC?")) return;
+        const r = await api("/api/files/delete", { body: { name: name } });
+        toast(r.message);
+        loadInbox();
+      } else {
+        const r = await api("/api/files/reveal", { body: { name: name } });
+        toast(r.message);
+      }
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("noteForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = $("noteText").value.trim();
+    if (!text) return;
+    try {
+      await api("/api/notes", { body: { text: text } });
+      $("noteText").value = "";
+      vibrate(15);
+      toast("✓ Nota guardada en el PC");
+      loadInbox();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("notes").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-nact]");
+    if (!b) return;
+    const items = JSON.parse($("notes").dataset.items || "[]");
+    const text = items[+b.closest("[data-note]").dataset.note];
+    try {
+      const r = await api("/api/clipboard", { body: { text: text } });
+      toast(r.message || "Copiado en el PC");
+    } catch (err) { toast(err.message, true); }
+  });
+
+  setInterval(() => { if (current === PAGE_INBOX && document.visibilityState === "visible") loadInbox(); }, 15000);
+
+  // ---------------------------------------------------------------- reloj ambiente
+  let lastTouch = Date.now();
+  let ambientOn = false;
+
+  function updateAmbient() {
+    const s = state;
+    const cfg = (s && s.panel) || {};
+    const pc = (s && s.pc) || {};
+    const want = !!(s && cfg.ambient !== false && (pc.locked || pc.idle >= (cfg.ambient_minutes || 5) * 60) &&
+      Date.now() - lastTouch > 60000 && !(s.approvals || []).length && $("offline").hidden);
+    if (want !== ambientOn) {
+      ambientOn = want;
+      $("ambient").hidden = !want;
+      if (want) moveAmbient();
+    }
+    if (!want) return;
+    const now = new Date();
+    setText($("ambTime"), String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0"));
+    setText($("ambDate"), now.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" }));
+    const info = [];
+    if (s.weather && s.weather.temp != null) info.push("<span>" + icon(wx(s.weather.code, s.weather.is_day)[0]) + Math.round(s.weather.temp) + "°</span>");
+    if (s.media && s.media.status === "playing") info.push("<span>" + icon("music") + esc(s.media.title) + "</span>");
+    const c = s.claude || {};
+    if (c.active) info.push('<span class="hot">' + icon("sparkle") + c.active + " trabajando</span>");
+    if (c.attention) info.push('<span class="hot">' + icon("bell") + c.attention + " te esperan</span>");
+    if (pc.locked) info.push("<span>" + icon("lock") + "PC bloqueado</span>");
+    const html = info.join("");
+    if ($("ambInfo").innerHTML !== html) $("ambInfo").innerHTML = html;
+  }
+
+  function moveAmbient() {
+    const box = $("ambBox");
+    box.style.left = (4 + Math.random() * 30) + "%";
+    box.style.top = (6 + Math.random() * 34) + "%";
+  }
+
+  document.addEventListener("pointerdown", () => {
+    lastTouch = Date.now();
+    if (ambientOn) { ambientOn = false; $("ambient").hidden = true; }
+  }, { capture: true });
+  setInterval(updateAmbient, 2000);
+  setInterval(() => { if (ambientOn) moveAmbient(); }, 60000);
+
+  // ---------------------------------------------------------------- buscar movil
+  let ringTimer = null;
+
+  function startRing() {
+    const el = $("ringAlert");
+    el.hidden = false;
+    const stopAt = Date.now() + 60000;
+    clearInterval(ringTimer);
+    const beat = () => {
+      if (Date.now() > stopAt) return stopRing();
+      vibrate([400, 200, 400]);
+      tone([1318, 1046, 1318, 1046], 0.15, 0.14, 0.6);
+    };
+    beat();
+    ringTimer = setInterval(beat, 1300);
+  }
+
+  function stopRing() {
+    clearInterval(ringTimer);
+    ringTimer = null;
+    $("ringAlert").hidden = true;
+  }
+  $("ringAlert").addEventListener("pointerdown", stopRing);
 
   // ---------------------------------------------------------------- ENFOQUE
   const focus = Object.assign({ kind: "focus", total: 25 * 60, remaining: 25 * 60, endAt: null, running: false, done: false },
@@ -1282,6 +1557,7 @@
     navBtns.forEach((b, j) => b.classList.toggle("active", j === i));
     store.set("page", i);
     if (i === PAGE_SYSTEM) drawNet();
+    if (i === PAGE_INBOX && Date.now() - inboxLoaded > 3000) loadInbox();
     updateLive();
   }
 
@@ -1316,6 +1592,41 @@
     if (el.dataset.sc) { runAction({ id: el.dataset.sc }, el, true); return; }
     if (el.dataset.goto) { goTo(+el.dataset.goto); return; }
     if (el.dataset.page) { vibrate(8); goTo(+el.dataset.page); }
+  });
+
+  // Acciones peligrosas (suspender, reiniciar, apagar): mantener pulsado 1,2 s
+  let scHoldTimer = null;
+  $("shortcuts").addEventListener("pointerdown", (e) => {
+    const b = e.target.closest("[data-hold]");
+    if (!b) return;
+    b.classList.add("holding");
+    vibrate(10);
+    scHoldTimer = setTimeout(() => {
+      b.classList.remove("holding");
+      vibrate([40, 60, 40]);
+      runAction({ id: b.dataset.hold, confirmed: true }, b, true);
+    }, 1200);
+  });
+  const cancelHold = (e) => {
+    const b = e.target.closest && e.target.closest("[data-hold]");
+    if (scHoldTimer) { clearTimeout(scHoldTimer); scHoldTimer = null; }
+    if (b && b.classList.contains("holding")) { b.classList.remove("holding"); toast("Manten pulsado para confirmar"); }
+  };
+  $("shortcuts").addEventListener("pointerup", cancelHold);
+  $("shortcuts").addEventListener("pointerleave", cancelHold, true);
+  $("shortcuts").addEventListener("pointercancel", cancelHold);
+
+  // Procesos: tocar uno para que avise cuando termine
+  $("procs").addEventListener("click", async (e) => {
+    const row = e.target.closest("[data-proc]");
+    if (!row) return;
+    const name = row.dataset.proc;
+    const watched = row.classList.contains("watched");
+    vibrate(10);
+    try {
+      const r = await api(watched ? "/api/unwatch" : "/api/watch", { body: { name: name } });
+      toast(watched ? "Ya no se vigila " + name : r.message);
+    } catch (err) { toast(err.message, true); }
   });
 
   const vol = $("vol");
