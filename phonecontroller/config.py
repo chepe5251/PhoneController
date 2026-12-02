@@ -47,6 +47,7 @@ DEFAULTS = {
     "panel": {
         "night_dim": True, "dim_start": "23:00", "dim_end": "07:00", "dim_level": 60,
         "pixel_shift": True, "clock_seconds": False, "ambient": True, "ambient_minutes": 5,
+        "language": "auto",
     },
     "shortcuts": DEFAULT_SHORTCUTS,
     "dashboard": widgets.default_dashboard(),
@@ -105,6 +106,7 @@ def validate_url(value: str) -> str:
 
 MAX_WEBHOOK_BODY = 2000
 MAX_STATIONS = 24
+LANGUAGES = ("auto", "es", "en")
 
 
 def validate_web_url(value, what, schemes=("http", "https"), allow_empty=False):
@@ -356,6 +358,10 @@ def validate_section(section, value, current):
                 out[key] = v
         if "dim_level" in value:
             out["dim_level"] = _int(value["dim_level"], "panel.atenuacion", 10, 90)
+        if "language" in value:
+            if value["language"] not in LANGUAGES:
+                raise ValidationError("Idioma: elige automatico, espanol o ingles")
+            out["language"] = value["language"]
     else:
         raise ValidationError(f"seccion desconocida: {section}")
     return out

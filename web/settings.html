@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
+<meta name="pc-lang" content="{{LANG}}">
 <title>PhoneController · Configuracion</title>
 <link rel="icon" href="/icon-192.png">
 <link rel="stylesheet" href="/settings.css">
@@ -174,6 +175,10 @@
   <section class="card" id="secPanel">
     <h2>Pantalla del panel</h2>
     <div class="grid2">
+      <label class="field"><span>Idioma · Language</span>
+        <select data-path="panel.language"><option value="auto">Automatico (el del movil) · Automatic</option><option value="es" translate="no">Español</option><option value="en" translate="no">English</option></select>
+      </label>
+      <label class="field"><span>&nbsp;</span><small class="hint">El panel y esta pagina cambian de idioma al guardar.</small></label>
       <label class="toggle"><input type="checkbox" data-path="panel.night_dim"><span>Atenuar de noche</span></label>
       <label class="field"><span>Desde</span><input type="time" data-path="panel.dim_start"></label>
       <label class="field"><span>Hasta</span><input type="time" data-path="panel.dim_end"></label>
@@ -212,6 +217,8 @@
 </footer>
 <div class="toast" id="toast"></div>
 
+<script src="/lang-en.js"></script>
+<script src="/i18n.js"></script>
 <script src="/icons.js"></script>
 <script src="/settings.js"></script>
 </body>

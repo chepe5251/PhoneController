@@ -11,7 +11,7 @@ NODE = shutil.which("node")
 @unittest.skipUnless(NODE, "Node no esta instalado")
 class WebSyntaxTests(unittest.TestCase):
     def test_scripts_parse(self):
-        for name in ("app.js", "settings.js", "icons.js", "sw.js"):
+        for name in ("app.js", "settings.js", "widgets.js", "icons.js", "sw.js", "i18n.js", "lang-en.js"):
             proc = subprocess.run([NODE, "--check", str(paths.WEB_DIR / name)], capture_output=True, timeout=30)
             self.assertEqual(proc.returncode, 0, f"{name}: {proc.stderr.decode(errors='replace')[:400]}")
 

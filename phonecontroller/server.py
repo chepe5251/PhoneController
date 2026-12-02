@@ -8,6 +8,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__, icons, paths, security
+from .config import LANGUAGES
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +21,8 @@ STATIC = {
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/icons.js": ("icons.js", "text/javascript; charset=utf-8"),
     "/widgets.js": ("widgets.js", "text/javascript; charset=utf-8"),
+    "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
+    "/lang-en.js": ("lang-en.js", "text/javascript; charset=utf-8"),
     "/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
     "/settings.css": ("settings.css", "text/css; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -452,6 +455,8 @@ class Handler(BaseHTTPRequestHandler):
         data, _ = self.server.cache.file(name)
         text = data.decode("utf-8")
         text = text.replace("{{VERSION}}", __version__)
+        lang = self.agent.config.section("panel").get("language")
+        text = text.replace("{{LANG}}", lang if lang in LANGUAGES else "auto")
         if name == "index.html":
             text = text.replace("{{PANEL_TOKEN}}", self.agent.config.panel_token)
         self._send(200, text.encode("utf-8"), "text/html; charset=utf-8",

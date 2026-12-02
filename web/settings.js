@@ -3,6 +3,9 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   const icon = window.PCIcons.icon;
+  const I18N = window.PCI18N || { lang: "es", tr: (t) => t };
+  const LANG = I18N.lang;
+  const tr = I18N.tr;
   const TYPE_LABELS = { builtin: "Accion", url: "Web o enlace", app: "Programa", keys: "Teclas", text: "Texto", macro: "Macro", webhook: "Webhook" };
   const TYPE_HELP = {
     builtin: "Acciones del sistema listas para usar.",
@@ -25,7 +28,7 @@
   let toastTimer = null;
   function toast(msg, err) {
     const el = $("toast");
-    el.textContent = msg;
+    el.textContent = tr(msg);
     el.classList.toggle("err", !!err);
     el.classList.add("show");
     clearTimeout(toastTimer);
@@ -185,7 +188,7 @@
     else if (b.dataset.act === "test") {
       try {
         const r = await api("/api/test-action", { shortcut: list[i] });
-        toast("Ejecutado: " + r.message);
+        toast(tr("Ejecutado: ") + tr(r.message));
       } catch (err) { toast(err.message, true); }
       return;
     }
@@ -251,7 +254,7 @@
       const wh = sizeOf(w.size);
       const label = w.type === "label" && w.params && w.params.text ? w.params.text : def.name;
       return '<div class="pv-tile' + (opts.sel === i ? " sel" : "") + '" data-w="' + wh[0] + '" data-h="' + wh[1] + '"' +
-        (opts.interactive ? ' data-pv="' + i + '" draggable="true" title="' + esc(def.name + " · " + w.size) + '"' : "") + ">" +
+        (opts.interactive ? ' data-pv="' + i + '" draggable="true" title="' + esc(tr(def.name) + " · " + w.size) + '"' : "") + ">" +
         icon(def.icon) + (opts.mini ? "" : "<span>" + esc(label) + "</span><small>" + esc(w.size) + "</small>") + "</div>";
     }).join("");
   }
@@ -271,7 +274,7 @@
   function renderNavOrder() {
     const d = dash();
     const names = d.pages.map((p) => p.name || "?").concat(d.builtin.map((b) => catalog.builtin_info[b].name));
-    $("navOrder").textContent = "En el movil: " + names.join(" · ");
+    $("navOrder").textContent = tr("En el movil: ") + names.map(tr).join(" · ");
   }
 
   function renderTemplates() {
@@ -281,9 +284,9 @@
       const tooMany = d.pages.length + t.pages.length > catalog.max_pages;
       return '<div class="tpl' + (d.template === k ? " active" : "") + '">' +
         '<div class="pv mini">' + previewHtml(t.pages[0].widgets, { mini: true }) + "</div>" +
-        "<b>" + esc(t.name) + "</b><small>" + esc(t.description) + (t.pages.length > 1 ? " · " + t.pages.length + " paginas" : "") + "</small>" +
+        "<b>" + esc(tr(t.name)) + "</b><small>" + esc(tr(t.description)) + (t.pages.length > 1 ? " · " + t.pages.length + tr(" paginas") : "") + "</small>" +
         '<div class="tpl-btns"><button class="btn" data-tpl="' + k + '" data-mode="use" title="Reemplaza tus paginas de widgets">Usar</button>' +
-        '<button class="btn" data-tpl="' + k + '" data-mode="add" title="' + (tooMany ? "Maximo " + catalog.max_pages + " paginas" : "Anade sus paginas a las tuyas") + '"' +
+        '<button class="btn" data-tpl="' + k + '" data-mode="add" title="' + (tooMany ? tr("Maximo ") + catalog.max_pages + tr(" paginas") : "Anade sus paginas a las tuyas") + '"' +
         (tooMany ? " disabled" : "") + ">Anadir</button></div></div>";
     }).join("");
   }
@@ -294,7 +297,7 @@
     const t = catalog.templates[key];
     const d = dash();
     if (b.dataset.mode === "use") {
-      if (!confirm("Tus paginas de widgets se reemplazaran por la plantilla «" + t.name + "». ¿Continuar?")) return;
+      if (!confirm(tr("Tus paginas de widgets se reemplazaran por la plantilla «") + tr(t.name) + tr("». ¿Continuar?"))) return;
       d.pages = clone(t.pages);
       d.template = key;
       selPage = 0;
@@ -312,7 +315,7 @@
     $("pageTabs").innerHTML = d.pages.map((p, i) =>
       '<button class="ptab' + (i === selPage ? " sel" : "") + '" data-ptab="' + i + '">' + icon(p.icon) +
       "<span>" + esc(p.name || "Sin nombre") + "</span><small>" + p.widgets.length + "</small></button>").join("") +
-      '<button class="ptab add" data-ptab="add"' + (d.pages.length >= catalog.max_pages ? ' disabled title="Maximo ' + catalog.max_pages + ' paginas"' : "") +
+      '<button class="ptab add" data-ptab="add"' + (d.pages.length >= catalog.max_pages ? ' disabled title="' + tr("Maximo ") + catalog.max_pages + tr(" paginas") + '"' : "") +
       ">" + icon("plus") + "<span>Pagina</span></button>";
   }
   $("pageTabs").addEventListener("click", (e) => {
@@ -320,7 +323,7 @@
     if (!b || b.disabled) return;
     const d = dash();
     if (b.dataset.ptab === "add") {
-      d.pages.push({ name: "Pagina " + (d.pages.length + 1), icon: "star", widgets: [] });
+      d.pages.push({ name: tr("Pagina ") + (d.pages.length + 1), icon: "star", widgets: [] });
       selPage = d.pages.length - 1;
       changed();
     } else {
@@ -360,7 +363,7 @@
     const pages = dash().pages;
     const i = selPage;
     if (b.dataset.pact === "del") {
-      if (pages[i].widgets.length && !confirm("¿Eliminar la pagina «" + pages[i].name + "» y sus " + pages[i].widgets.length + " widgets?")) return;
+      if (pages[i].widgets.length && !confirm(tr("¿Eliminar la pagina «") + pages[i].name + tr("» y sus ") + pages[i].widgets.length + tr(" widgets?"))) return;
       pages.splice(i, 1);
       selPage = Math.max(0, i - 1);
     } else if (b.dataset.pact === "left" && i > 0) {
@@ -460,7 +463,7 @@
           '<button class="btn icon danger" data-wact="del" data-wi="' + i + '" title="Quitar">' + icon("x") + "</button>" +
         "</div></div>";
     }).join("");
-    $("widgetCount").textContent = list.length + " de " + catalog.max_widgets + " widgets en esta pagina";
+    $("widgetCount").textContent = list.length + " " + tr("de") + " " + catalog.max_widgets + " " + tr("widgets en esta pagina");
   }
   function setWidgetValue(el) {
     const w = curPage().widgets[+el.dataset.wi];
@@ -603,8 +606,8 @@
   function fmtEvent(e) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.start);
     const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(e.start);
-    const day = d.toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" });
-    return day + (e.all_day ? " · todo el dia" : " · " + d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }));
+    const day = d.toLocaleDateString(LANG, { weekday: "short", day: "numeric", month: "short" });
+    return day + " · " + (e.all_day ? tr("todo el dia") : d.toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" }));
   }
 
   $("calTest").addEventListener("click", async () => {
@@ -613,8 +616,8 @@
     try {
       const r = await api("/api/calendar/test", { url: draft.calendar.url, days: draft.calendar.days });
       const evs = r.events || [];
-      box.innerHTML = '<div class="ok-line">' + icon("check") + " Enlace correcto: " + evs.length + " evento(s) en los proximos " + draft.calendar.days + " dias</div>" +
-        evs.slice(0, 6).map((e) => '<div class="cal-ev"><small>' + esc(fmtEvent(e)) + "</small><b>" + esc(e.title) + "</b></div>").join("");
+      box.innerHTML = '<div class="ok-line">' + icon("check") + " " + tr("Enlace correcto:") + " " + evs.length + " " + tr("evento(s) en los proximos") + " " + draft.calendar.days + " " + tr("dias") + "</div>" +
+        evs.slice(0, 6).map((e) => '<div class="cal-ev"><small>' + esc(fmtEvent(e)) + '</small><b translate="no">' + esc(e.title) + "</b></div>").join("");
     } catch (e) {
       box.innerHTML = '<div class="notice">' + esc(e.message) + "</div>";
     }
@@ -640,11 +643,11 @@
     if (!/^https?:\/\/\S+$/i.test(url)) { toast("La direccion debe empezar por http:// o https://", true); return false; }
     if (!name) { toast("Ponle un nombre a la emisora", true); return false; }
     if (list.some((s) => s.url === url)) { toast("Esa emisora ya esta en la lista", true); return false; }
-    if (list.length >= MAX_STATIONS) { toast("Como mucho " + MAX_STATIONS + " emisoras", true); return false; }
+    if (list.length >= MAX_STATIONS) { toast(tr("Como mucho ") + MAX_STATIONS + tr(" emisoras"), true); return false; }
     list.push({ name: name, url: url });
     renderStations();
     changed();
-    toast("Emisora añadida: " + name);
+    toast(tr("Emisora añadida: ") + name);
     return true;
   }
 
@@ -727,7 +730,7 @@
   });
 
   $("notifyRotate").addEventListener("click", async () => {
-    if (!confirm("Los scripts que usen el token actual dejaran de funcionar. ¿Generar otro?")) return;
+    if (!confirm(tr("Los scripts que usen el token actual dejaran de funcionar. ¿Generar otro?"))) return;
     try {
       const r = await api("/api/notify/rotate", {});
       notifyToken = r.token;
@@ -743,9 +746,9 @@
     const ready = devices.filter((d) => d.ready);
     const chips = ['<span class="chip ok">Agente en marcha</span>'];
     chips.push('<span class="chip ' + (adb.adb ? "ok" : adb.enabled === false ? "" : "bad") + '">' + (adb.adb ? "adb listo" : adb.enabled === false ? "adb desactivado" : "adb no encontrado") + "</span>");
-    chips.push('<span class="chip ' + (ready.length ? "ok" : "warn") + '">' + (ready.length ? ready.length + " movil conectado" : "sin movil") + "</span>");
+    chips.push('<span class="chip ' + (ready.length ? "ok" : "warn") + '">' + (ready.length ? ready.length + tr(" movil conectado") : tr("sin movil")) + "</span>");
     chips.push('<span class="chip ' + (st.panel_seen != null && st.panel_seen < 10 ? "ok" : "") + '">' +
-      (st.panel_seen == null ? "panel sin abrir" : st.panel_seen < 10 ? "panel abierto" : "panel visto hace " + fmtAge(st.panel_seen)) + "</span>");
+      (st.panel_seen == null ? "panel sin abrir" : st.panel_seen < 10 ? "panel abierto" : tr("panel visto hace ") + fmtAge(st.panel_seen)) + "</span>");
     $("status").innerHTML = chips.join("");
 
     let html = "";
@@ -757,14 +760,14 @@
         : d.ready ? "tunel USB listo" : "preparando…";
       const bad = d.state !== "device" || d.ignored;
       return '<div class="device' + (bad ? " bad" : "") + '">' + icon("phone") + "<div><b>" + esc(d.model || d.serial) +
-        "</b><small>" + esc(d.serial) + " · " + esc(hint) + "</small></div></div>";
+        "</b><small>" + esc(d.serial) + " · " + esc(tr(hint)) + "</small></div></div>";
     }).join("");
     if (!devices.length && adb.adb) {
       html += '<div class="notice">No hay ningun movil. Conecta el cable USB y activa <b>Depuracion USB</b> en Opciones de desarrollador del movil.</div>';
     }
     $("devices").innerHTML = html;
     $("openPhone").disabled = !ready.length;
-    $("pathsInfo").textContent = "Configuracion: " + st.config_path;
+    $("pathsInfo").textContent = tr("Configuracion: ") + st.config_path;
   }
 
   function renderHooks(st) {
@@ -773,17 +776,17 @@
     if (st.error) lines.push('<span class="warn">' + esc(st.error) + "</span>");
     else if (st.installed) lines.push('<span class="ok">● Conectado a Claude Code</span>');
     else lines.push("<span>○ No conectado</span>");
-    if (st.others) lines.push('<span>Tienes ' + st.others + " hook(s) de permisos de otras herramientas; seguiran funcionando.</span>");
+    if (st.others) lines.push("<span>" + tr("Tienes ") + st.others + tr(" hook(s) de permisos de otras herramientas; seguiran funcionando.") + "</span>");
     if (st.disabled) lines.push('<span class="warn">disableAllHooks esta activado en Claude Code: los hooks no se ejecutaran.</span>');
-    lines.push("<span>Archivo: " + esc(st.path) + "</span>");
+    lines.push("<span>" + tr("Archivo: ") + esc(st.path) + "</span>");
     $("hookStatus").innerHTML = lines.join("");
     $("hookInstall").textContent = st.installed ? "Volver a conectar" : "Conectar con Claude Code";
     $("hookUninstall").disabled = !st.installed;
   }
 
   async function hookAction(action) {
-    if (action === "install" && !confirm("Se anadiran tres hooks de PhoneController a la configuracion de Claude Code " +
-        "(se guarda una copia del archivo antes). Las sesiones abiertas pueden necesitar reiniciarse. ¿Continuar?")) return;
+    if (action === "install" && !confirm(tr("Se anadiran tres hooks de PhoneController a la configuracion de Claude Code " +
+        "(se guarda una copia del archivo antes). Las sesiones abiertas pueden necesitar reiniciarse. ¿Continuar?"))) return;
     try {
       const r = await api("/api/claude-hooks", { action: action });
       renderHooks(r.hooks);

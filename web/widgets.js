@@ -15,7 +15,8 @@
       return m ? [+m[1], +m[2]] : [1, 1];
     }
 
-    function html(el, markup) { if (el && el.innerHTML !== markup) el.innerHTML = markup; }
+    // compara con lo ultimo que se puso: la traduccion al ingles cambia el DOM
+    function html(el, markup) { if (el && el._pcHtml !== markup) { el._pcHtml = markup; el.innerHTML = markup; } }
 
     function fmtTok(n) {
       n = n || 0;
@@ -187,14 +188,14 @@
       if (t.h === 1) {
         evs.slice(0, 2).forEach((o) => {
           const when = o.s <= now ? h.tr("Ahora") : calDay(o.s, now) + " · " + calTime(o, now);
-          out += '<div class="w-row cal-ev' + (o.s <= now ? " now" : "") + '"><small class="cal-t">' + esc(when) + "</small><span>" + esc(o.e.title) + "</span></div>";
+          out += '<div class="w-row cal-ev' + (o.s <= now ? " now" : "") + '"><small class="cal-t">' + esc(when) + '</small><span translate="no">' + esc(o.e.title) + "</span></div>";
         });
       } else {
         evs.slice(0, t.h * 4).forEach((o) => {
           const day = calDay(o.s < now ? now : o.s, now);
           if (day !== last) { out += '<div class="cal-day">' + esc(day) + "</div>"; last = day; }
-          out += '<div class="w-row cal-ev' + (o.s <= now ? " now" : "") + '"><small class="cal-t">' + esc(calTime(o, now)) + "</small><span>" +
-            esc(o.e.title) + "</span>" + (t.w >= 3 && o.e.location ? '<small class="cal-loc">' + esc(o.e.location) + "</small>" : "") + "</div>";
+          out += '<div class="w-row cal-ev' + (o.s <= now ? " now" : "") + '"><small class="cal-t">' + esc(calTime(o, now)) + '</small><span translate="no">' +
+            esc(o.e.title) + "</span>" + (t.w >= 3 && o.e.location ? '<small class="cal-loc" translate="no">' + esc(o.e.location) + "</small>" : "") + "</div>";
         });
       }
       html(rows, out);
@@ -274,7 +275,7 @@
       const sig = JSON.stringify(list);
       if (box.dataset.sig !== sig) {
         box.dataset.sig = sig;
-        box.innerHTML = list.map((x, i) => '<button type="button" class="wr-st" data-i="' + i + '"><span>' + esc(x.name) + "</span><i></i></button>").join("");
+        box.innerHTML = list.map((x, i) => '<button type="button" class="wr-st" data-i="' + i + '"><span translate="no">' + esc(x.name) + "</span><i></i></button>").join("");
       }
       Array.prototype.forEach.call(box.children, (b, i) => {
         const mine = !!cur && !!list[i] && list[i].url === cur.url;
@@ -421,7 +422,7 @@
         init(t) {
           const art = t.h >= 2 || t.w >= 3;
           t.el.innerHTML = (art ? '<div class="wm-art"><img alt=""><span data-icon="music"></span></div>' : "") +
-            '<div class="wm-info"><small class="wm-app">' + h.tr("Multimedia") + '</small><b class="wm-title">' + h.tr("Nada sonando") + '</b><span class="wm-artist"></span>' +
+            '<div class="wm-info"><small class="wm-app">' + h.tr("Multimedia") + '</small><b class="wm-title" translate="no">' + h.tr("Nada sonando") + '</b><span class="wm-artist" translate="no"></span>' +
             '<div class="bar wm-bar"><i></i></div><div class="wm-ctl"><button class="round small" data-builtin="media_prev" data-icon="prev"></button>' +
             '<button class="round small wm-play" data-builtin="media_play_pause" data-icon="play"></button><button class="round small" data-builtin="media_next" data-icon="next"></button></div></div>';
           h.hydrate(t.el);
@@ -527,7 +528,7 @@
           const parts = [];
           if (c.active) parts.push(c.active + " " + h.tr("trabajando"));
           if (blocked) parts.push(blocked + " " + h.tr("necesitan atencion"));
-          if (waiting) parts.push(waiting + " " + h.tr("te esperan"));
+          if (waiting) parts.push(waiting + " " + h.tr(waiting === 1 ? "te espera" : "te esperan"));
           if ((s.approvals || []).length) parts.unshift((s.approvals || []).length + " " + h.tr("permisos pendientes"));
           setText(t.q(".wcl-line"), parts.join(" · ") || (list.length ? list.length + " " + h.tr("recientes") : h.tr("sin sesiones recientes")));
           setText(t.q(".wcl-n"), String(c.active || 0));
@@ -539,7 +540,7 @@
         init(t) { t.el.innerHTML = '<div class="w-head">' + icon("sparkle") + h.tr("Sesiones de IA") + '</div><div class="w-rows"></div>'; },
         render(t, s) {
           const all = h.allSessions(s).slice(0, t.h * 2 + 1);
-          html(t.q(".w-rows"), all.length ? all.map((x) => '<div class="w-row w-sess ' + esc(x.state) + '"><i class="st"></i><span>' + esc(x.title) +
+          html(t.q(".w-rows"), all.length ? all.map((x) => '<div class="w-row w-sess ' + esc(x.state) + '"><i class="st"></i><span translate="no">' + esc(x.title) +
             '</span><small>' + esc(x.tool_label || h.stateLabel(x.state)) + "</small></div>").join("") : '<div class="empty">' + h.tr("Sin sesiones recientes") + "</div>");
         }
       },
@@ -615,7 +616,7 @@
           setText(t.q(".wgh-u"), g.login ? "@" + g.login : "");
           if (g.error) { html(t.q(".w-rows"), '<div class="empty">' + esc(g.error) + "</div>"); return; }
           const rows = (g.review || []).map((p) => ({ p: p, ci: "PENDING", tag: h.tr("revisar") })).concat((g.mine || []).map((p) => ({ p: p, ci: p.ci || "", tag: "" })));
-          html(t.q(".w-rows"), rows.slice(0, t.h * 3).map((r) => '<a class="w-row" href="' + esc(r.p.url) + '" target="_blank" rel="noopener"><i class="ci ' + esc(r.ci) + '"></i><span>' + esc(r.p.title) +
+          html(t.q(".w-rows"), rows.slice(0, t.h * 3).map((r) => '<a class="w-row" href="' + esc(r.p.url) + '" target="_blank" rel="noopener"><i class="ci ' + esc(r.ci) + '"></i><span translate="no">' + esc(r.p.title) +
             "</span><small>" + esc((r.tag ? r.tag + " · " : "") + r.p.repo.split("/").pop() + "#" + r.p.number) + "</small></a>").join("") || '<div class="empty">' + h.tr("Nada pendiente") + "</div>");
         }
       },
@@ -660,7 +661,7 @@
           if (Date.now() - t.loaded < 20000 || !t.visible) return;
           t.loaded = Date.now();
           h.api("/api/notes").then((r) => {
-            html(t.q(".w-rows"), r.notes.slice(0, 3).map((n) => '<div class="w-row w-note"><small>' + esc(n.time.slice(5)) + "</small><span>" + esc(n.text) + "</span></div>").join("") || '<div class="empty">' + h.tr("Sin notas todavia") + "</div>");
+            html(t.q(".w-rows"), r.notes.slice(0, 3).map((n) => '<div class="w-row w-note"><small>' + esc(n.time.slice(5)) + '</small><span translate="no">' + esc(n.text) + "</span></div>").join("") || '<div class="empty">' + h.tr("Sin notas todavia") + "</div>");
           }).catch(() => {});
         }
       },
@@ -742,7 +743,7 @@
       radio: {
         cls: "w-radio",
         init(t) {
-          t.el.innerHTML = '<div class="wr-main"><span class="wr-ic">' + icon("radio") + '</span><div class="wr-info"><small class="wr-state">Radio</small><b class="wr-name">--</b></div>' +
+          t.el.innerHTML = '<div class="wr-main"><span class="wr-ic">' + icon("radio") + '</span><div class="wr-info"><small class="wr-state">Radio</small><b class="wr-name" translate="no">--</b></div>' +
             '<div class="wr-ctl"><button type="button" class="round small wr-prev" data-icon="prev"></button><button type="button" class="round small wr-play" data-icon="play"></button>' +
             '<button type="button" class="round small wr-next" data-icon="next"></button></div></div>' + (t.h >= 2 ? '<div class="wr-list"></div>' : "");
           h.hydrate(t.el);

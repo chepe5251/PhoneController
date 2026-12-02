@@ -8,6 +8,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="pc-token" content="{{PANEL_TOKEN}}">
 <meta name="pc-version" content="{{VERSION}}">
+<meta name="pc-lang" content="{{LANG}}">
 <title>PhoneController</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png">
@@ -30,8 +31,8 @@
           </div>
           <div class="m-info">
             <div class="m-app" id="mApp">Multimedia</div>
-            <div class="m-title" id="mTitle">Nada sonando</div>
-            <div class="m-artist" id="mArtist">Pon musica o un video en el PC</div>
+            <div class="m-title" id="mTitle" translate="no">Nada sonando</div>
+            <div class="m-artist" id="mArtist" translate="no">Pon musica o un video en el PC</div>
             <div class="m-progress">
               <div class="bar"><i id="mBar"></i></div>
               <div class="m-times"><span id="mPos"></span><span id="mDur"></span></div>
@@ -220,7 +221,7 @@
     <!-- BANDEJA -->
     <section class="page page-inbox" data-page-id="inbox" data-name="Bandeja" data-page-icon="tray" aria-label="Bandeja">
       <div class="card inbox-card">
-        <div class="card-head"><span data-icon="tray">Archivos</span><small id="inboxFolder">Descargas\PhoneController</small></div>
+        <div class="card-head"><span data-icon="tray">Archivos</span><small id="inboxFolder" translate="no">Descargas\PhoneController</small></div>
         <div class="upload-row">
           <label class="upload-btn"><input type="file" id="fileInput" multiple hidden><span data-icon="up">Enviar al PC</span></label>
           <label class="upload-btn"><input type="file" id="photoInput" accept="image/*" capture="environment" hidden><span data-icon="camera">Hacer foto</span></label>
@@ -274,7 +275,7 @@
   <div class="ap-card">
     <div class="ap-head">
       <span class="ap-icon" data-icon="sparkle"></span>
-      <div class="ap-titles"><b id="apTitle">Claude pide permiso</b><span id="apSession"></span></div>
+      <div class="ap-titles"><b id="apTitle">Claude pide permiso</b><span id="apSession" translate="no"></span></div>
       <span class="ap-count" id="apCount"></span>
     </div>
     <div class="ap-timer"><i id="apTimer"></i></div>
@@ -300,6 +301,8 @@
 <div class="banners" id="banners" aria-live="polite"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="/lang-en.js"></script>
+<script src="/i18n.js"></script>
 <script src="/icons.js"></script>
 <script src="/widgets.js"></script>
 <script src="/app.js"></script>

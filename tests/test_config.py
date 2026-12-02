@@ -79,6 +79,15 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(cfg.ValidationError):
             c.update({"panel": {"dim_level": 5}})
 
+    def test_panel_language(self):
+        c = cfg.Config(self.path)
+        self.assertEqual(c.section("panel")["language"], "auto")
+        c.update({"panel": {"language": "en"}})
+        self.assertEqual(cfg.Config(self.path).section("panel")["language"], "en")
+        for bad in ("fr", "", None, 1, "EN"):
+            with self.assertRaises(cfg.ValidationError):
+                c.update({"panel": {"language": bad}})
+
     def test_features_bools(self):
         c = cfg.Config(self.path)
         c.update({"features": {"screen": False}})

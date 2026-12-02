@@ -13,6 +13,10 @@ class FakeConfig:
     hook_token = "hook-token-0123456789abcdef"
     notify_token = "notify-token-0123456789abcdef"
     port = 0
+    sections = {"panel": {"language": "auto"}}
+
+    def section(self, name):
+        return dict(self.sections.get(name, {}))
 
 
 class FakeApprovals:
@@ -227,6 +231,15 @@ class ServerTests(unittest.TestCase):
         self.assertNotIn(FakeConfig.admin_token.encode(), body)
         self.assertIn("script-src 'self'", resp.getheader("Content-Security-Policy"))
         self.assertEqual(resp.getheader("X-Frame-Options"), "DENY")
+
+    def test_pages_carry_the_language(self):
+        self.addCleanup(setattr, FakeConfig, "sections", FakeConfig.sections)
+        for lang, expected in (("en", "en"), ("es", "es"), ("auto", "auto"), ("<script>", "auto"), (None, "auto")):
+            FakeConfig.sections = {"panel": {"language": lang}}
+            for path in ("/", "/settings"):
+                _, body = self.request("GET", path)
+                self.assertIn(f'<meta name="pc-lang" content="{expected}">'.encode(), body, (lang, path))
+                self.assertNotIn(b"{{LANG}}", body)
 
     def test_settings_page_has_no_tokens(self):
         _, body = self.request("GET", "/settings")

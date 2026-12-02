@@ -29,6 +29,7 @@ Ademas:
 - **Webhooks**: un acceso directo puede llamar a Home Assistant, IFTTT, n8n, Discord... y tus scripts del PC pueden mostrar avisos en el movil.
 - **Reloj ambiente** cuando el PC esta bloqueado o sin usar: un reloj grande y tenue que se mueve para no marcar la pantalla.
 - **Hacer sonar el movil** desde el PC para encontrarlo.
+- **Espanol o ingles**: el panel y la configuracion siguen el idioma del movil, o el que elijas en la configuracion.
 - Atenuacion nocturna, pequeno desplazamiento periodico del contenido para pantallas OLED, pantalla encendida mientras esta enchufado y reconexion automatica del cable (incluso si adb se queda colgado).
 
 ## Requisitos
@@ -105,7 +106,7 @@ Abre **PhoneController - Configuracion** desde el menu Inicio. Desde ahi puedes:
 - Activar o desactivar el mando, la vista de pantalla, el portapapeles, el tiempo de uso, Claude Code y sus avisos.
 - Elegir la ciudad para el clima (Open-Meteo, sin cuenta).
 - Pegar el enlace iCal de tu calendario, elegir emisoras de radio y activar los avisos desde scripts.
-- Ajustar la atenuacion nocturna y el reloj.
+- Elegir el idioma (automatico, espanol o ingles) y ajustar la atenuacion nocturna y el reloj.
 
 La configuracion se guarda en `%APPDATA%\PhoneController\config.json` y los registros en
 `%LOCALAPPDATA%\PhoneController\logs\agent.log`.
@@ -204,7 +205,8 @@ Estructura:
   - `claude.py`, `usage.py`, `weather.py`;
   - `adb.py`: puente USB;
   - `actions.py`, `config.py`.
-- `web/` contiene el panel (`index.html`, `app.js`, `app.css`, `icons.js`, `sw.js`) y la configuracion (`settings.*`).
+- `web/` contiene el panel (`index.html`, `app.js`, `widgets.js`, `app.css`, `icons.js`, `sw.js`) y la configuracion (`settings.*`).
+- Idiomas: los textos se escriben en espanol; `web/i18n.js` los traduce con el diccionario de `web/lang-en.js` (clave: el texto en espanol; `patterns` para mensajes con datos). `tests/test_i18n.py` falla si un texto nuevo no tiene traduccion. Los datos del usuario (titulos, nombres de archivos, eventos) van dentro de `translate="no"` para que no se traduzcan.
 - `tests/` contiene las pruebas con `unittest`.
 
 Licencia MIT.

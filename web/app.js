@@ -5,8 +5,9 @@
   const $ = (id) => document.getElementById(id);
   const icon = window.PCIcons.icon;
   const TOKEN = (document.querySelector('meta[name="pc-token"]') || {}).content || "";
-  const LANG = "es";
-  function tr(text) { return text; }
+  const I18N = window.PCI18N || { lang: "es", pref: "auto", tr: (t) => t };
+  const LANG = I18N.lang;
+  const tr = I18N.tr;
   const HISTORY = 120;
   const RING = 264;   // 2*pi*42
   const FOCUS_RING = 553; // 2*pi*88
@@ -47,8 +48,16 @@
     hydrateIcons(el.parentNode || el);
   }
 
+  /* Pone un texto solo si cambia. En ingles lo traduce, salvo dentro de translate="no" (datos del usuario). */
   function setText(el, text) {
-    if (el && el.textContent !== text) el.textContent = text;
+    if (!el) return;
+    if (LANG !== "es" && typeof text === "string" && !el.closest('[translate="no"]')) text = tr(text);
+    if (el.textContent !== text) el.textContent = text;
+  }
+
+  /* Igual con HTML: compara con lo ultimo que se puso (la traduccion cambia el DOM y no debe repetir el trabajo). */
+  function setHTML(el, markup) {
+    if (el && el._pcHtml !== markup) { el._pcHtml = markup; el.innerHTML = markup; }
   }
 
   function fmtBytes(b, digits) {
@@ -75,10 +84,9 @@
     return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
   }
   function fmtAge(s) {
-    if (s < 45) return "ahora";
-    if (s < 3600) return "hace " + Math.max(1, Math.round(s / 60)) + " min";
-    if (s < 86400) return "hace " + Math.floor(s / 3600) + " h";
-    return "hace " + Math.floor(s / 86400) + " d";
+    if (s < 45) return tr("ahora");
+    const v = s < 3600 ? Math.max(1, Math.round(s / 60)) + " min" : s < 86400 ? Math.floor(s / 3600) + " h" : Math.floor(s / 86400) + " d";
+    return LANG === "es" ? "hace " + v : v + " ago";
   }
   function fmtUptime(s) {
     const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -95,7 +103,7 @@
   let toastTimer = null;
   function toast(text, isError) {
     const el = $("toast");
-    el.textContent = text;
+    el.textContent = tr(text);
     el.classList.toggle("err", !!isError);
     el.classList.add("show");
     clearTimeout(toastTimer);
@@ -148,6 +156,11 @@
       state = s;
       failures = 0;
       sessionStorage.removeItem("pc.reloaded");
+      const wantLang = s.panel && s.panel.language;
+      if (wantLang && wantLang !== I18N.pref) {
+        // el idioma cambio en el PC: recargar una vez para traer la pagina en el idioma nuevo
+        if (sessionStorage.getItem("pc.lang") !== wantLang) { sessionStorage.setItem("pc.lang", wantLang); location.reload(); return; }
+      } else sessionStorage.removeItem("pc.lang");
       setOffline(false);
       if (s.boot !== bootId) {
         // primera consulta o agente reiniciado: no repetir avisos antiguos
@@ -259,9 +272,9 @@
       setText($("mArtist"), m.artist || m.album || "");
       setIcon($("mPlay"), m.status === "playing" ? "pause" : "play");
     } else {
-      setText($("mApp"), "Multimedia");
-      setText($("mTitle"), "Nada sonando");
-      setText($("mArtist"), "Pon musica o un video en el PC");
+      setText($("mApp"), tr("Multimedia"));
+      setText($("mTitle"), tr("Nada sonando"));
+      setText($("mArtist"), tr("Pon musica o un video en el PC"));
       setIcon($("mPlay"), "play");
     }
     setArt($("mArt"), m && m.art);
@@ -355,7 +368,7 @@
     const sys = s.system || {};
     setText($("cpuName"), sys.cpu_name || "");
     setText($("cpuPct"), sys.cpu == null ? "--" : Math.round(sys.cpu) + "%");
-    setText($("cpuGhz"), (sys.ghz ? sys.ghz.toFixed(2) + " GHz · " : "") + (sys.threads || "?") + " hilos");
+    setText($("cpuGhz"), (sys.ghz ? sys.ghz.toFixed(2) + " GHz · " : "") + (sys.threads || "?") + tr(" hilos"));
     const cores = sys.cores || [];
     if (cores.length !== coreCount) {
       coreCount = cores.length;
@@ -378,7 +391,7 @@
       '<div class="proc' + (watchedNames.has(p.name.toLowerCase()) ? " watched" : "") + '" data-proc="' + esc(p.name) +
       '" title="Toca para que te avise cuando termine"><span>' + esc(p.name) + '</span><span class="' + (p.cpu >= 20 ? "hot" : "") + '">' +
       p.cpu.toFixed(1) + "%</span><span>" + fmtBytes(p.mem, 0) + "</span></div>").join("");
-    if ($("procs").innerHTML !== ph) $("procs").innerHTML = ph || '<div class="empty">Sin datos</div>';
+    setHTML($("procs"), ph || '<div class="empty">Sin datos</div>');
 
     const gpu = sys.gpu;
     setText($("gpuName"), sys.gpu_name || "");
@@ -397,9 +410,9 @@
     setText($("diskAct"), io && io.active != null ? io.active + "%" : "--");
     const dh = (sys.drives || []).map((d) =>
       '<div class="drive-row"><div class="drive-top"><b>' + esc(d.name + (d.label ? " " + d.label : "")) + "</b><span>" +
-      fmtBytes(d.free, 0) + " libres de " + fmtBytes(d.total, 0) + '</span></div><div class="bar" style="--c:' +
+      fmtBytes(d.free, 0) + tr(" libres de ") + fmtBytes(d.total, 0) + '</span></div><div class="bar" style="--c:' +
       (d.pct >= 90 ? "var(--bad)" : d.pct >= 75 ? "var(--warn)" : "var(--disk)") + '"><i style="width:' + d.pct + '%"></i></div></div>').join("");
-    if ($("drives").innerHTML !== dh) $("drives").innerHTML = dh || '<div class="empty">Sin discos</div>';
+    setHTML($("drives"), dh || '<div class="empty">Sin discos</div>');
   }
 
   function drawNet() {
@@ -454,7 +467,7 @@
 
   // ---------------------------------------------------------------- CLAUDE
   const STATES = {
-    blocked: ["Necesita atencion", (t) => "Lleva un rato con " + (t || "una herramienta") + ": puede estar esperando tu permiso"],
+    blocked: ["Necesita atencion", (t) => tr("Lleva un rato con ") + (t || tr("una herramienta")) + tr(": puede estar esperando tu permiso")],
     tool: ["Usando " , null],
     working: ["Pensando", null],
     waiting: ["Te toca", () => "Termino su turno y espera tu respuesta"],
@@ -470,9 +483,9 @@
     if (c.enabled === false) summary = "Desactivado en la configuracion del PC";
     else if (!list.length) summary = "Sin sesiones en la ultima hora";
     else {
-      const parts = [list.length + (list.length === 1 ? " sesion reciente" : " sesiones recientes")];
-      if (c.active) parts.push(c.active + " activa" + (c.active === 1 ? "" : "s"));
-      if (c.attention) parts.push(c.attention + " te espera" + (c.attention === 1 ? "" : "n"));
+      const parts = [list.length + " " + tr(list.length === 1 ? "sesion reciente" : "sesiones recientes")];
+      if (c.active) parts.push(c.active + " " + tr(c.active === 1 ? "activa" : "activas"));
+      if (c.attention) parts.push(c.attention + " " + tr(c.attention === 1 ? "te espera" : "te esperan"));
       summary = parts.join(" · ");
     }
     setText($("claudeSummary"), summary);
@@ -485,7 +498,7 @@
     let ghHtml = "";
     if (gh) {
       const row = (pr, extra) => '<a class="gh-row" href="' + esc(pr.url) + '" target="_blank" rel="noopener">' + extra +
-        '<span class="g-t">' + esc(pr.title) + "</span><small>" + esc(pr.repo.split("/").pop()) + "#" + pr.number + "</small></a>";
+        '<span class="g-t" translate="no">' + esc(pr.title) + "</span><small>" + esc(pr.repo.split("/").pop()) + "#" + pr.number + "</small></a>";
       ghHtml = '<div class="card gh-card"><div class="card-head"><span>' + icon("pr") + "GitHub" +
         (gh.login ? " · @" + esc(gh.login) : "") + "</span><small>" + (gh.error ? esc(gh.error) : "se actualiza cada 3 min") + "</small></div>";
       if (!gh.error) {
@@ -503,14 +516,14 @@
       "Permisos recientes</span><small>respondidos desde el movil o el PC</small></div>" +
       hist.map((h) => {
         const cls = /permitida/.test(h.outcome) ? "ok" : h.outcome === "denegada" ? "no" : "";
-        const when = new Date(h.t).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
-        const from = h.device ? " desde el " + h.device : "";
-        return '<div class="ap-row"><span>' + esc(h.title) + " · " + esc(h.session) + '</span><span class="' + cls + '">' +
-          esc(h.outcome + from) + " · " + when + "</span></div>";
+        const when = new Date(h.t).toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" });
+        const from = h.device ? tr(" desde el ") + h.device : "";
+        return '<div class="ap-row"><span>' + esc(tr(h.title)) + " · " + esc(h.session) + '</span><span class="' + cls + '">' +
+          esc(tr(h.outcome) + from) + " · " + when + "</span></div>";
       }).join("") + "</div>" : "";
     $("sessions").innerHTML = list.length ? list.map((x) => {
       const def = STATES[x.state] || STATES.idle;
-      const label = x.state === "tool" ? "Usando " + (x.tool || "herramienta") : def[0];
+      const label = x.state === "tool" ? tr("Usando ") + (x.tool || tr("herramienta")) : def[0];
       const hint = def[1] ? def[1](x.tool) : "";
       const meta = [];
       meta.push("<span>" + icon("folder") + esc(x.project) + "</span>");
@@ -518,7 +531,7 @@
       if (x.model) meta.push("<span>" + icon("sparkle") + esc(fmtModel(x.model)) + "</span>");
       return '<div class="card sess ' + esc(x.state) + '">' +
         '<div class="sess-top"><span class="badge">' + esc(label) + '</span><span class="sess-age">' + fmtAge(x.age) + "</span></div>" +
-        '<div class="sess-title">' + esc(x.title) + "</div>" +
+        '<div class="sess-title" translate="no">' + esc(x.title) + "</div>" +
         '<div class="sess-meta">' + meta.join("") + "</div>" +
         (hint ? '<div class="sess-hint">' + esc(hint) + "</div>" : "") +
         "</div>";
@@ -567,7 +580,7 @@
     const el = document.createElement("div");
     el.className = "banner " + (e.kind === "claude" ? "claude" : esc(e.level || "info"));
     el.innerHTML = '<span class="b-icon">' + icon(EVENT_ICON[e.kind] || "bell") + '</span><span class="b-text"><b>' +
-      esc(e.title) + "</b><span>" + esc(e.body || "") + "</span></span>";
+      esc(tr(e.title)) + "</b><span>" + esc(tr(e.body || "")) + "</span></span>";
     const close = () => { el.classList.add("out"); setTimeout(() => el.remove(), 300); };
     el.addEventListener("click", close);
     box.prepend(el);
@@ -612,7 +625,7 @@
     const cur = (apCurrent && list.find((x) => x.id === apCurrent.id)) || list[0];
     if (!apCurrent || apCurrent.id !== cur.id) showApproval(cur);
     else apCurrent = cur;
-    setText($("apCount"), list.length > 1 ? list.length + " pendientes" : "");
+    setText($("apCount"), list.length > 1 ? list.length + tr(" pendientes") : "");
     apTick();
   }
 
@@ -715,7 +728,7 @@
         if (!["working", "tool", "blocked"].includes(before)) return;
         const title = x.title.length > 42 ? x.title.slice(0, 41) + "…" : x.title;
         vibrate(x.state === "blocked" ? [220, 90, 220, 90, 220] : [120, 70, 120]);
-        toast("Claude · " + title + (x.state === "blocked" ? ": necesita atencion" : ": te toca"));
+        toast("Claude · " + title + tr(x.state === "blocked" ? ": necesita atencion" : ": te toca"));
       });
     }
     prevClaude = now;
@@ -733,7 +746,7 @@
     $("usageCard").hidden = !enabled;
     document.querySelector(".page-focus").classList.toggle("no-usage", !enabled);
     if (!enabled) return;
-    setText($("usageTotal"), u.total ? fmtHM(u.total) + " de actividad" : "");
+    setText($("usageTotal"), u.total ? fmtHM(u.total) + tr(" de actividad") : "");
     const apps = u.apps || [];
     const max = apps.length ? apps[0].seconds : 1;
     const html = apps.map((a) =>
@@ -741,7 +754,7 @@
       "</span><span>" + fmtHM(a.seconds) + '</span></div><div class="bar"><i style="width:' +
       (100 * a.seconds / max).toFixed(1) + '%"></i></div></div>').join("") ||
       '<div class="empty">Aun no hay datos de hoy. Se cuenta el tiempo de la ventana activa mientras usas el PC.</div>';
-    if ($("usage").innerHTML !== html) $("usage").innerHTML = html;
+    setHTML($("usage"), html);
   }
 
   // ---------------------------------------------------------------- MANDO
@@ -964,7 +977,7 @@
       if (!text) { toast("El portapapeles del PC no tiene texto"); return; }
       try {
         await navigator.clipboard.writeText(text);
-        toast("Copiado en el movil (" + text.length + " caracteres)");
+        toast(tr("Copiado en el movil (") + text.length + tr(" caracteres)"));
       } catch (err) {
         const input = $("kbText");
         input.value = text;
@@ -1091,8 +1104,8 @@
   function fmtWhen(epochSec) {
     const d = new Date(epochSec * 1000);
     const today = new Date().toDateString() === d.toDateString();
-    return today ? d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })
-      : d.toLocaleDateString("es", { day: "numeric", month: "short" });
+    return today ? d.toLocaleTimeString(LANG, { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString(LANG, { day: "numeric", month: "short" });
   }
 
   async function loadInbox() {
@@ -1107,7 +1120,7 @@
         if (sig !== filesSig) {
           filesSig = sig;
           $("files").innerHTML = r.files.length ? r.files.map((x) =>
-            '<div class="file-row" data-file="' + esc(x.name) + '"><span class="f-text"><b>' + esc(x.name) + "</b><small>" +
+            '<div class="file-row" data-file="' + esc(x.name) + '"><span class="f-text"><b translate="no">' + esc(x.name) + "</b><small>" +
             fmtBytes(x.size, 1) + " · " + fmtWhen(x.mtime) + '</small></span>' +
             '<button class="icon-btn" data-fact="get" aria-label="Guardar en el movil">' + icon("download") + "</button>" +
             '<button class="icon-btn" data-fact="reveal" aria-label="Mostrar en el PC">' + icon("eye") + "</button>" +
@@ -1153,10 +1166,10 @@
       xhr.onload = () => {
         let msg = "";
         try { msg = JSON.parse(xhr.responseText).error || ""; } catch (err) { /* sin cuerpo */ }
-        if (xhr.status === 200) { vibrate(20); toast("✓ " + file.name + " esta en el PC"); } else toast(msg || "No se pudo enviar " + file.name, true);
+        if (xhr.status === 200) { vibrate(20); toast("✓ " + file.name + tr(" esta en el PC")); } else toast(msg || tr("No se pudo enviar ") + file.name, true);
         next();
       };
-      xhr.onerror = () => { toast("Se corto el envio de " + file.name, true); next(); };
+      xhr.onerror = () => { toast(tr("Se corto el envio de ") + file.name, true); next(); };
       bar.style.width = "0%";
       xhr.send(file);
     };
@@ -1183,9 +1196,9 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
-        toast("Guardando " + name + " en el movil");
+        toast(tr("Guardando ") + name + tr(" en el movil"));
       } else if (b.dataset.fact === "delete") {
-        if (!confirm("¿Borrar " + name + " del PC?")) return;
+        if (!confirm(tr("¿Borrar ") + name + tr(" del PC?"))) return;
         const r = await api("/api/files/delete", { body: { name: name } });
         toast(r.message);
         loadInbox();
@@ -1240,16 +1253,16 @@
     if (!want) return;
     const now = new Date();
     setText($("ambTime"), String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0"));
-    setText($("ambDate"), now.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" }));
+    setText($("ambDate"), now.toLocaleDateString(LANG, { weekday: "long", day: "numeric", month: "long" }));
     const info = [];
     if (s.weather && s.weather.temp != null) info.push("<span>" + icon(wx(s.weather.code, s.weather.is_day)[0]) + Math.round(s.weather.temp) + "°</span>");
-    if (s.media && s.media.status === "playing") info.push("<span>" + icon("music") + esc(s.media.title) + "</span>");
+    if (s.media && s.media.status === "playing") info.push('<span translate="no">' + icon("music") + esc(s.media.title) + "</span>");
     const c = s.claude || {};
-    if (c.active) info.push('<span class="hot">' + icon("sparkle") + c.active + " trabajando</span>");
-    if (c.attention) info.push('<span class="hot">' + icon("bell") + c.attention + " te esperan</span>");
+    if (c.active) info.push('<span class="hot">' + icon("sparkle") + c.active + tr(" trabajando") + "</span>");
+    if (c.attention) info.push('<span class="hot">' + icon("bell") + c.attention + " " + tr(c.attention === 1 ? "te espera" : "te esperan") + "</span>");
     if (pc.locked) info.push("<span>" + icon("lock") + "PC bloqueado</span>");
     const html = info.join("");
-    if ($("ambInfo").innerHTML !== html) $("ambInfo").innerHTML = html;
+    setHTML($("ambInfo"), html);
   }
 
   function moveAmbient() {
@@ -1311,7 +1324,7 @@
     setIcon($("focusStart"), focus.running ? "pause" : "play");
     const count = store.get("focusCount", { day: "", n: 0 });
     const today = new Date().toDateString();
-    setText($("focusCount"), count.day === today && count.n ? count.n + " bloque" + (count.n === 1 ? "" : "s") + " hoy" : "");
+    setText($("focusCount"), count.day === today && count.n ? count.n + " " + tr(count.n === 1 ? "bloque hoy" : "bloques hoy") : "");
     document.querySelectorAll("#focusPresets .chip-btn").forEach((b) => {
       b.classList.toggle("active", +b.dataset.min * 60 === focus.total && b.dataset.kind === focus.kind);
     });
@@ -1551,7 +1564,7 @@
     vibrate(10);
     try {
       const r = await api(watched ? "/api/unwatch" : "/api/watch", { body: { name: name } });
-      toast(watched ? "Ya no se vigila " + name : r.message);
+      toast(watched ? tr("Ya no se vigila ") + name : r.message);
     } catch (err) { toast(err.message, true); }
   });
 
