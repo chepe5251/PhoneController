@@ -1,8 +1,8 @@
 /* PhoneController - service worker.
    Permite instalar el panel como app y muestra la ultima version guardada si el PC no responde.
    La API nunca se guarda en cache. */
-const CACHE = "pc-shell-v1";
-const SHELL = ["/", "/app.css", "/app.js", "/icons.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
+const CACHE = "pc-shell-v2";
+const SHELL = ["/", "/app.css", "/app.js", "/widgets.js", "/icons.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => undefined));
