@@ -3,14 +3,15 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   const icon = window.PCIcons.icon;
-  const TYPE_LABELS = { builtin: "Accion", url: "Web o enlace", app: "Programa", keys: "Teclas", text: "Texto", macro: "Macro" };
+  const TYPE_LABELS = { builtin: "Accion", url: "Web o enlace", app: "Programa", keys: "Teclas", text: "Texto", macro: "Macro", webhook: "Webhook" };
   const TYPE_HELP = {
     builtin: "Acciones del sistema listas para usar.",
     url: "https://..., ms-settings:, spotify:, mailto:... (no se permiten file: ni javascript:)",
     app: "Ruta a un .exe, un acceso directo .lnk, una carpeta o un nombre como notepad.exe",
     keys: "Ejemplos: ctrl+shift+esc, win+e, alt+tab, f5, ctrl+plus",
     text: "Se escribe en la ventana activa del PC (hasta 2000 caracteres).",
-    macro: "Un paso por linea: keys ctrl+c · text hola · wait 500 · app notepad.exe | args · url https://... · builtin show_desktop"
+    macro: "Un paso por linea: keys ctrl+c · text hola · wait 500 · app notepad.exe | args · url https://... · builtin show_desktop",
+    webhook: "POST a una URL (Home Assistant, IFTTT, n8n, Discord…). Cuerpo opcional: si es JSON se envia como application/json."
   };
 
   let token = "";
@@ -102,6 +103,8 @@
     renderPlace();
     renderShortcuts();
     renderLayout();
+    renderStations();
+    renderNotify();
   }
 
   function changed() {
@@ -120,6 +123,10 @@
     if (sc.type === "builtin") return '<select data-i="' + i + '" data-k="value">' + builtinOptions(sc.value) + "</select>";
     if (sc.type === "text") return '<textarea data-i="' + i + '" data-k="value" maxlength="2000" placeholder="Texto a escribir">' + esc(sc.value) + "</textarea>";
     if (sc.type === "macro") return '<textarea class="macro" data-i="' + i + '" data-k="value" rows="5" placeholder="keys win+d&#10;wait 300&#10;app notepad.exe">' + esc(sc.value) + "</textarea>";
+    if (sc.type === "webhook") {
+      return '<input type="text" data-i="' + i + '" data-k="value" value="' + esc(sc.value) + '" placeholder="https://mi-servidor/api/webhook/…" spellcheck="false">' +
+        '<textarea data-i="' + i + '" data-k="args" maxlength="2000" spellcheck="false" placeholder=\'Cuerpo (opcional), p. ej. {"accion": "luces"}\'>' + esc(sc.args || "") + "</textarea>";
+    }
     const ph = { url: "https://…", app: "C:\\Ruta\\programa.exe o notepad.exe", keys: "ctrl+shift+esc" }[sc.type];
     let html = '<input type="text" data-i="' + i + '" data-k="value" value="' + esc(sc.value) + '" placeholder="' + esc(ph) + '">';
     if (sc.type === "app") html += '<input type="text" data-i="' + i + '" data-k="args" value="' + esc(sc.args || "") + '" placeholder="Argumentos (opcional)">';
@@ -592,6 +599,143 @@
     }, 350);
   });
 
+  // ------------------------------------------------------------ agenda
+  function fmtEvent(e) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.start);
+    const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(e.start);
+    const day = d.toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" });
+    return day + (e.all_day ? " · todo el dia" : " · " + d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }));
+  }
+
+  $("calTest").addEventListener("click", async () => {
+    const box = $("calResult");
+    box.innerHTML = '<div class="empty">Descargando el calendario…</div>';
+    try {
+      const r = await api("/api/calendar/test", { url: draft.calendar.url, days: draft.calendar.days });
+      const evs = r.events || [];
+      box.innerHTML = '<div class="ok-line">' + icon("check") + " Enlace correcto: " + evs.length + " evento(s) en los proximos " + draft.calendar.days + " dias</div>" +
+        evs.slice(0, 6).map((e) => '<div class="cal-ev"><small>' + esc(fmtEvent(e)) + "</small><b>" + esc(e.title) + "</b></div>").join("");
+    } catch (e) {
+      box.innerHTML = '<div class="notice">' + esc(e.message) + "</div>";
+    }
+  });
+
+  // ------------------------------------------------------------ radio
+  const MAX_STATIONS = 24;
+
+  function renderStations() {
+    const list = draft.radio.stations;
+    $("stationList").innerHTML = list.length ? list.map((st, i) =>
+      '<div class="station"><span class="br-ic">' + icon("radio") + "</span><div><b>" + esc(st.name) + "</b><small>" + esc(st.url) + '</small></div><div class="btns">' +
+        '<button class="btn icon" data-st="up" data-i="' + i + '" title="Subir"' + (i === 0 ? " disabled" : "") + ">" + icon("up") + "</button>" +
+        '<button class="btn icon" data-st="down" data-i="' + i + '" title="Bajar"' + (i === list.length - 1 ? " disabled" : "") + ">" + icon("down") + "</button>" +
+        '<button class="btn icon danger" data-st="del" data-i="' + i + '" title="Quitar">' + icon("x") + "</button></div></div>").join("")
+      : '<div class="empty">Sin emisoras. Busca una o pega su direccion.</div>';
+  }
+
+  function addStation(name, url) {
+    name = (name || "").trim().slice(0, 60);
+    url = (url || "").trim();
+    const list = draft.radio.stations;
+    if (!/^https?:\/\/\S+$/i.test(url)) { toast("La direccion debe empezar por http:// o https://", true); return false; }
+    if (!name) { toast("Ponle un nombre a la emisora", true); return false; }
+    if (list.some((s) => s.url === url)) { toast("Esa emisora ya esta en la lista", true); return false; }
+    if (list.length >= MAX_STATIONS) { toast("Como mucho " + MAX_STATIONS + " emisoras", true); return false; }
+    list.push({ name: name, url: url });
+    renderStations();
+    changed();
+    toast("Emisora añadida: " + name);
+    return true;
+  }
+
+  $("stationList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-st]");
+    if (!b) return;
+    const i = +b.dataset.i, list = draft.radio.stations;
+    if (b.dataset.st === "del") list.splice(i, 1);
+    else if (b.dataset.st === "up" && i > 0) list.splice(i - 1, 0, list.splice(i, 1)[0]);
+    else if (b.dataset.st === "down" && i < list.length - 1) list.splice(i + 1, 0, list.splice(i, 1)[0]);
+    renderStations();
+    changed();
+  });
+
+  $("stationAdd").addEventListener("click", () => {
+    if (addStation($("stationName").value, $("stationUrl").value)) { $("stationName").value = ""; $("stationUrl").value = ""; }
+  });
+
+  let radioTimer = null, radioSeq = 0;
+  $("radioSearch").addEventListener("input", (e) => {
+    clearTimeout(radioTimer);
+    const q = e.target.value.trim();
+    if (q.length < 2) { $("radioResults").innerHTML = ""; return; }
+    radioTimer = setTimeout(async () => {
+      const seq = ++radioSeq;
+      $("radioResults").innerHTML = "<button disabled>Buscando…</button>";
+      try {
+        const r = await api("/api/radio/search?q=" + encodeURIComponent(q));
+        if (seq !== radioSeq) return;
+        const res = r.results || [];
+        $("radioResults").innerHTML = res.map((s, i) =>
+          '<button data-r="' + i + '">' + esc(s.name) + " <small>" + esc([s.country, s.codec, s.bitrate ? s.bitrate + " kbps" : "", s.hls ? "HLS" : ""].filter(Boolean).join(" · ")) + "</small></button>").join("") ||
+          "<button disabled>Sin resultados</button>";
+        $("radioResults").onclick = (ev) => {
+          const b = ev.target.closest("[data-r]");
+          if (!b) return;
+          const s = res[+b.dataset.r];
+          if (addStation(s.name, s.url)) { $("radioResults").innerHTML = ""; $("radioSearch").value = ""; }
+        };
+      } catch (err) {
+        if (seq === radioSeq) $("radioResults").innerHTML = "";
+        toast(err.message, true);
+      }
+    }, 400);
+  });
+  document.addEventListener("click", (e) => { if (!e.target.closest("#secRadio .search")) $("radioResults").innerHTML = ""; });
+
+  // ------------------------------------------------------------ avisos desde scripts
+  let notifyToken = "", agentPort = 8790;
+
+  function notifySnippet() {
+    return "Invoke-RestMethod -Method Post -Uri http://127.0.0.1:" + agentPort + "/api/notify `\n" +
+      "  -Headers @{ \"X-PC-Token\" = \"" + notifyToken + "\" } -ContentType \"application/json\" `\n" +
+      "  -Body '{\"title\": \"Copia terminada\", \"message\": \"Todo correcto\", \"level\": \"success\"}'";
+  }
+
+  document.querySelector('[data-path="webhooks.enabled"]').addEventListener("change", (e) => { $("notifyBox").hidden = !e.target.checked; });
+
+  function renderNotify() {
+    $("notifyBox").hidden = !draft.webhooks.enabled;
+    $("notifySnippet").textContent = notifySnippet();
+  }
+
+  $("notifyCopy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(notifySnippet()); toast("Ejemplo copiado"); } catch (e) { toast("No se pudo copiar", true); }
+  });
+
+  $("notifyTry").addEventListener("click", async () => {
+    if (!saved.webhooks.enabled) { toast("Guarda los cambios antes de probar", true); return; }
+    try {
+      const res = await fetch("/api/notify", {
+        method: "POST", cache: "no-store",
+        headers: { "X-PC-Token": notifyToken, "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "Aviso de prueba", message: "Enviado desde la configuracion del PC", level: "info" })
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "error " + res.status);
+      toast("Aviso enviado al panel");
+    } catch (e) { toast(e.message, true); }
+  });
+
+  $("notifyRotate").addEventListener("click", async () => {
+    if (!confirm("Los scripts que usen el token actual dejaran de funcionar. ¿Generar otro?")) return;
+    try {
+      const r = await api("/api/notify/rotate", {});
+      notifyToken = r.token;
+      renderNotify();
+      toast("Token nuevo generado");
+    } catch (e) { toast(e.message, true); }
+  });
+
   // ------------------------------------------------------------ estado
   function renderStatus(st) {
     const adb = st.adb || {};
@@ -692,6 +836,8 @@
     try {
       const r = await api("/api/settings");
       catalog = r.catalog;
+      notifyToken = r.notify_token || "";
+      agentPort = (r.status && r.status.port) || agentPort;
       saved = r.settings;
       draft = clone(saved);
       bindFields();

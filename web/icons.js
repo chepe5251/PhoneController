@@ -88,7 +88,10 @@ window.addEventListener("error", function (e) {
     storm: '<path d="M7 15a4 4 0 0 1-.5-8A6 6 0 0 1 18 6a4.5 4.5 0 0 1-1 9z"/><path d="m12 14-2 4h4l-2 4"/>',
     fog: '<path d="M4 10h16M4 14h16M6 18h12M7 6h10"/>',
     wind: '<path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h8"/>',
-    drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>'
+    drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/>',
+    radio: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="m7 8 10-5M6.5 12.5h4M6.5 16.5h4"/><circle cx="15.5" cy="14.5" r="2.5"/>',
+    sliders: '<path d="M6 3v10M6 17v4M12 3v3M12 10v11M18 3v8M18 15v6"/><circle cx="6" cy="15" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="18" cy="13" r="2"/>'
   };
 
   function icon(name, cls) {

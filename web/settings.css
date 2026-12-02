@@ -205,7 +205,24 @@ h3 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .toast.show { opacity: 1; transform: none; }
 .toast.err { color: var(--bad); }
 
+.cal-result { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.cal-result:empty { display: none; }
+.cal-result .ok-line { display: flex; align-items: center; gap: 6px; color: var(--ok); font-size: 13px; margin-bottom: 4px; }
+.cal-result .cal-ev { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-radius: 9px; background: var(--card2); font-size: 13px; }
+.cal-result .cal-ev small { color: var(--mute); min-width: 150px; }
+.station-add { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(200px, 2fr) auto; gap: 8px; margin: 10px 0; }
+.station-list { display: flex; flex-direction: column; gap: 6px; }
+.station { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line); }
+.station > div:not(.btns) { min-width: 0; }
+.station b { display: block; }
+.station small { display: block; color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.station .btns { display: flex; gap: 4px; }
+.notify-box { margin-top: 8px; }
+.snippet { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--card2); border: 1px solid var(--line); overflow-x: auto;
+  font: 12px/1.5 "Cascadia Mono", Consolas, monospace; color: var(--fg); white-space: pre; }
+
 @media (max-width: 760px) {
+  .station-add { grid-template-columns: 1fr; }
   .sc-row { grid-template-columns: 52px 1fr; }
   .sc-row .value-box, .sc-row .type-sel { grid-column: 1 / -1; }
   .sc-row .btns { grid-column: 1 / -1; justify-content: flex-end; }

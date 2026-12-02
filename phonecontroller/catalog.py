@@ -25,7 +25,7 @@ BUILTIN_ACTIONS = {
 # Acciones que el movil solo ejecuta tras mantener el boton pulsado
 CONFIRM_BUILTINS = ("sleep", "restart", "shutdown")
 
-SHORTCUT_TYPES = ("builtin", "url", "app", "keys", "text", "macro")
+SHORTCUT_TYPES = ("builtin", "url", "app", "keys", "text", "macro", "webhook")
 MACRO_STEPS = ("keys", "text", "wait", "app", "url", "builtin")
 
 # Deben coincidir con los iconos definidos en web/icons.js
@@ -35,7 +35,7 @@ ICONS = (
     "heart", "home", "keyboard", "link", "lock", "mail", "mic", "mic-off",
     "moon", "music", "next", "pause", "play", "power", "prev", "refresh",
     "screenshot", "search", "settings", "star", "sun", "terminal", "video",
-    "volume", "volume-down", "volume-up", "volume-x", "x",
+    "volume", "volume-down", "volume-up", "volume-x", "x", "calendar", "radio", "sliders",
 )
 
 # Esquemas de URL que nunca se abren desde un acceso directo

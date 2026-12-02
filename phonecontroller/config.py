@@ -50,6 +50,9 @@ DEFAULTS = {
     },
     "shortcuts": DEFAULT_SHORTCUTS,
     "dashboard": widgets.default_dashboard(),
+    "calendar": {"enabled": False, "url": "", "days": 7},
+    "radio": {"stations": []},
+    "webhooks": {"enabled": False},
 }
 
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -100,6 +103,24 @@ def validate_url(value: str) -> str:
     return value
 
 
+MAX_WEBHOOK_BODY = 2000
+MAX_STATIONS = 24
+
+
+def validate_web_url(value, what, schemes=("http", "https"), allow_empty=False):
+    """URL de red (http/https y, si se pide, webcal) sin espacios ni caracteres de control."""
+    value = _str(value, what, 2000, allow_empty=allow_empty).strip()
+    if not value and allow_empty:
+        return ""
+    if any(c.isspace() or ord(c) < 32 for c in value):
+        raise ValidationError(f"{what}: la direccion no puede tener espacios")
+    m = _SCHEME_RE.match(value)
+    rest = value[len(m.group(0)):] if m else ""
+    if not m or m.group(1).lower() not in schemes or not rest.startswith("//") or len(rest) <= 2:
+        raise ValidationError(f"{what}: debe empezar por " + " o ".join(s + "://" for s in schemes))
+    return value
+
+
 def validate_shortcut(item, index, used_ids):
     name = f"Acceso {index + 1}"
     if not isinstance(item, dict):
@@ -133,6 +154,12 @@ def validate_shortcut(item, index, used_ids):
             raise ValidationError(f"{name}: el texto no puede estar vacio")
         if len(value) > keys.MAX_TEXT:
             raise ValidationError(f"{name}: maximo {keys.MAX_TEXT} caracteres")
+    elif kind == "webhook":
+        value = validate_web_url(value, f"{name} (webhook)")
+        args = item.get("args", "")
+        if not isinstance(args, str) or len(args) > MAX_WEBHOOK_BODY or any(ord(c) < 32 and c not in "\n\r\t" for c in args):
+            raise ValidationError(f"{name}: el cuerpo debe ser texto de hasta {MAX_WEBHOOK_BODY} caracteres")
+        args = args.replace("\r\n", "\n").strip()
     elif kind == "macro":
         try:
             parse_macro(value)
@@ -144,7 +171,7 @@ def validate_shortcut(item, index, used_ids):
         sid = _new_id(used_ids)
     used_ids.add(sid)
     clean = {"id": sid, "label": label, "icon": icon, "type": kind, "value": value}
-    if kind == "app" and args:
+    if kind in ("app", "webhook") and args:
         clean["args"] = args
     return clean
 
@@ -280,6 +307,33 @@ def validate_section(section, value, current):
         for key in ("remote", "screen", "clipboard", "usage", "claude_alerts", "files", "github", "ai_usage"):
             if key in value:
                 out[key] = _bool(value[key], f"funciones.{key}")
+    elif section == "calendar":
+        if "enabled" in value:
+            out["enabled"] = _bool(value["enabled"], "calendario.activado")
+        if "url" in value:
+            out["url"] = validate_web_url(value["url"], "Calendario", ("https", "http", "webcal"), allow_empty=True)
+        if "days" in value:
+            out["days"] = _int(value["days"], "calendario.dias", 1, 30)
+        if out["enabled"] and not out["url"]:
+            raise ValidationError("Calendario: pega el enlace .ics para activarlo")
+    elif section == "radio":
+        stations = value.get("stations", [])
+        if not isinstance(stations, list) or len(stations) > MAX_STATIONS:
+            raise ValidationError(f"Radio: hasta {MAX_STATIONS} emisoras")
+        clean, seen = [], set()
+        for n, item in enumerate(stations, 1):
+            if not isinstance(item, dict):
+                raise ValidationError(f"Radio: emisora {n} no valida")
+            name = _str(item.get("name", ""), f"Radio: nombre de la emisora {n}", 60, allow_empty=False).strip()
+            url = validate_web_url(item.get("url", ""), f"Radio: emisora {n}")
+            if url in seen:
+                continue
+            seen.add(url)
+            clean.append({"name": name, "url": url})
+        out = {"stations": clean}
+    elif section == "webhooks":
+        if "enabled" in value:
+            out["enabled"] = _bool(value["enabled"], "avisos.activado")
     elif section == "alerts":
         for key in ("cpu", "ram", "disk", "battery"):
             if key in value:
@@ -322,7 +376,8 @@ def _merge(defaults, data):
 
 
 class Config:
-    SECTIONS = ("adb", "weather", "claude", "features", "approvals", "alerts", "panel", "shortcuts", "dashboard")
+    SECTIONS = ("adb", "weather", "claude", "features", "approvals", "alerts", "panel", "shortcuts", "dashboard",
+                "calendar", "radio", "webhooks")
 
     def __init__(self, path=None):
         self.path = path or paths.config_file()
@@ -351,7 +406,8 @@ class Config:
         except ValidationError as exc:
             log.error("accesos directos no validos (%s); se usan los de fabrica", exc)
             data["shortcuts"] = validate_shortcuts(DEFAULT_SHORTCUTS)
-        for section in ("adb", "weather", "claude", "features", "approvals", "alerts", "panel", "dashboard"):
+        for section in ("adb", "weather", "claude", "features", "approvals", "alerts", "panel", "dashboard",
+                        "calendar", "radio", "webhooks"):
             try:
                 data[section] = validate_section(section, data[section], DEFAULTS[section])
             except ValidationError as exc:
@@ -361,7 +417,7 @@ class Config:
             data["port"] = _int(data.get("port", DEFAULT_PORT), "port", 1024, 65535)
         except ValidationError:
             data["port"] = DEFAULT_PORT
-        for key in ("panel_token", "admin_token", "hook_token"):
+        for key in ("panel_token", "admin_token", "hook_token", "notify_token"):
             token = data.get(key)
             if not isinstance(token, str) or len(token) < 24:
                 data[key] = secrets.token_urlsafe(32)
@@ -393,6 +449,16 @@ class Config:
     @property
     def hook_token(self):
         return self.data["hook_token"]
+
+    @property
+    def notify_token(self):
+        return self.data["notify_token"]
+
+    def rotate_notify_token(self):
+        with self._lock:
+            self.data["notify_token"] = secrets.token_urlsafe(32)
+        self.save()
+        return self.data["notify_token"]
 
     def section(self, name):
         with self._lock:

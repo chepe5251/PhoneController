@@ -11,6 +11,7 @@ class FakeConfig:
     panel_token = "panel-token-0123456789abcdef"
     admin_token = "admin-token-0123456789abcdef"
     hook_token = "hook-token-0123456789abcdef"
+    notify_token = "notify-token-0123456789abcdef"
     port = 0
 
 
@@ -158,6 +159,28 @@ class FakeAgent:
 
     def ring(self):
         self.rang += 1
+
+    def mixer_list(self):
+        return True, [{"key": "chrome", "name": "Chrome", "volume": 80, "muted": False}]
+
+    def mixer_set(self, body):
+        self.actions.append(("mixer", body))
+        return True, [{"key": "chrome", "name": "Chrome", "volume": body.get("volume", 80), "muted": False}]
+
+    def notify(self, body):
+        self.actions.append(("notify", body))
+        if not body.get("title"):
+            return 400, "title debe ser texto"
+        return 200, 7
+
+    def rotate_notify_token(self):
+        return "nuevo-token"
+
+    def calendar_test(self, body):
+        return True, [{"title": "Reunion"}]
+
+    def radio_search(self, query):
+        return True, [{"name": query, "url": "https://radio.example/stream"}]
 
 
 class ServerTests(unittest.TestCase):
@@ -412,6 +435,60 @@ class ServerTests(unittest.TestCase):
         # el codigo es de un solo uso
         resp, _ = self.request("POST", "/api/login", {"code": code})
         self.assertEqual(resp.status, 403)
+
+
+    # --- integraciones
+    def test_csp_allows_remote_audio_only(self):
+        resp, _ = self.request("GET", "/")
+        csp = resp.getheader("Content-Security-Policy")
+        self.assertIn("media-src 'self' https: http:", csp)
+        self.assertIn("connect-src 'self';", csp)
+        self.assertIn("script-src 'self';", csp)
+
+    def test_notify_needs_its_own_token(self):
+        body = {"title": "Copia terminada"}
+        for headers in ({}, self.panel(), self.admin(), {security.TOKEN_HEADER: FakeConfig.hook_token}):
+            resp, _ = self.request("POST", "/api/notify", body, headers=headers)
+            self.assertEqual(resp.status, 403, headers)
+        token = {security.TOKEN_HEADER: FakeConfig.notify_token}
+        resp, payload = self.request("POST", "/api/notify", body, headers=token)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(json.loads(payload), {"ok": True, "id": 7})
+        self.assertIn(("notify", body), self.agent.actions)
+        resp, payload = self.request("POST", "/api/notify", {"title": ""}, headers=token)
+        self.assertEqual(resp.status, 400)
+        self.assertFalse(json.loads(payload)["ok"])
+
+    def test_notify_rejects_foreign_pages(self):
+        headers = {security.TOKEN_HEADER: FakeConfig.notify_token, "Origin": "https://evil.example"}
+        resp, _ = self.request("POST", "/api/notify", {"title": "x"}, headers=headers)
+        self.assertEqual(resp.status, 403)
+        resp, _ = self.request("POST", "/api/notify", b"title=x", headers={security.TOKEN_HEADER: FakeConfig.notify_token,
+                                                                        "Content-Type": "text/plain"})
+        self.assertEqual(resp.status, 400)
+
+    def test_mixer_needs_panel_token(self):
+        resp, _ = self.request("GET", "/api/mixer")
+        self.assertEqual(resp.status, 403)
+        resp, _ = self.request("GET", "/api/mixer", headers={security.TOKEN_HEADER: FakeConfig.notify_token})
+        self.assertEqual(resp.status, 403)
+        resp, payload = self.request("GET", "/api/mixer", headers=self.panel())
+        self.assertEqual(json.loads(payload)["apps"][0]["key"], "chrome")
+        resp, payload = self.request("POST", "/api/mixer", {"key": "chrome", "volume": 30}, headers=self.panel())
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(json.loads(payload)["apps"][0]["volume"], 30)
+
+    def test_calendar_radio_and_rotate_are_admin_only(self):
+        for method, path, body in (("POST", "/api/calendar/test", {"url": "https://x.example/a.ics"}),
+                                   ("GET", "/api/radio/search?q=jazz", None),
+                                   ("POST", "/api/notify/rotate", {})):
+            resp, _ = self.request(method, path, body, headers=self.panel())
+            self.assertEqual(resp.status, 403, path)
+            resp, payload = self.request(method, path, body, headers=self.admin())
+            self.assertEqual(resp.status, 200, path)
+            self.assertTrue(json.loads(payload)["ok"])
+        _, payload = self.request("GET", "/api/radio/search?q=jazz", headers=self.admin())
+        self.assertEqual(json.loads(payload)["results"][0]["name"], "jazz")
 
 
 if __name__ == "__main__":

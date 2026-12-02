@@ -555,7 +555,7 @@
   }
 
   // ---------------------------------------------------------------- avisos (eventos)
-  const EVENT_ICON = { claude: "sparkle", process: "check", alert: "bolt", ring: "phone", file: "download", github: "pr" };
+  const EVENT_ICON = { claude: "sparkle", process: "check", alert: "bolt", ring: "phone", file: "download", github: "pr", notify: "bell" };
 
   function showEvent(e) {
     recent.unshift(e);
@@ -1502,7 +1502,7 @@
   async function runAction(body, el, announce) {
     vibrate(12);
     try {
-      const r = await api("/api/action", { body: body });
+      const r = await api("/api/action", { body: body, timeout: 12000 });   // un webhook puede tardar hasta 8 s
       flash(el, true);
       if (announce) toast("✓ " + (r.message || "Hecho"));
     } catch (e) {

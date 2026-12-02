@@ -718,6 +718,53 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border: 0; bord
 .w-notes textarea { font-size: 13px; padding: 8px 10px; }
 .w-screen { padding: 4px; background: #000; display: grid; place-items: center; }
 .w-screen img { max-width: 100%; max-height: 100%; border-radius: 10px; }
+/* volumen por app */
+.mx-rows { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px; }
+.mx-rows::-webkit-scrollbar { display: none; }
+.mx-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mx-mute { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--glass2); border: 1px solid var(--line); }
+.mx-mute .ic { font-size: 16px; }
+.mx-row.muted .mx-mute { background: rgba(248, 113, 113, .16); color: var(--bad); border-color: rgba(248, 113, 113, .35); }
+.mx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mx-name { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-ctl { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mx-val { width: 28px; flex: none; text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--mute); }
+.mx-range { height: 30px; }
+.mx-row.muted .mx-name, .mx-row.muted .mx-range { opacity: .5; }
+.w-mixer .empty { padding: 8px; }
+/* agenda */
+.w-cal .w-rows { gap: 1px; }
+.cal-day { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--cpu); margin-top: 5px; }
+.cal-day:first-child { margin-top: 0; }
+.cal-ev { padding: 3px 2px; }
+.cal-ev .cal-t { min-width: 46px; color: var(--mute); }
+.cal-ev.now .cal-t { color: var(--ok); font-weight: 600; }
+.cal-ev .cal-loc { max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
+.w-head small.cal-warn { color: var(--warn); }
+.tile[data-h="1"] .cal-ev .cal-t { min-width: 0; }
+.w-cal .empty { padding: 8px; }
+/* radio */
+.w-radio { gap: 8px; justify-content: center; }
+.wr-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wr-ic { width: 42px; height: 42px; flex: none; border-radius: 12px; display: grid; place-items: center; color: var(--disk); background: color-mix(in srgb, var(--disk) 15%, transparent); }
+.wr-ic .ic { font-size: 22px; }
+.wr-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wr-state { font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w-radio.playing .wr-state { color: var(--ok); }
+.w-radio.loading .wr-state { color: var(--warn); }
+.w-radio.failed .wr-state { color: var(--bad); }
+.wr-name { font-size: clamp(13px, 12cqh, 18px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-ctl { display: flex; gap: 6px; flex: none; }
+.wr-play:disabled { opacity: .4; }
+.w-radio.playing .wr-play, .w-radio.loading .wr-play { border: 0; color: #071018; background: linear-gradient(135deg, var(--cpu), var(--ram)); }
+.wr-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px; }
+.wr-list::-webkit-scrollbar { display: none; }
+.wr-st { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 10px; font-size: 12.5px; text-align: left; }
+.wr-st span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-st.cur { background: var(--glass2); }
+.wr-st i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.wr-st.live i { background: var(--ok); animation: pulse 1.4s infinite; }
+@container (max-width: 200px) { .wr-ic { display: none; } }
 .w-label { align-items: center; justify-content: center; text-align: center; font-size: clamp(14px, min(34cqh, 9cqw), 40px); font-weight: 600;
   background-image: linear-gradient(135deg, var(--cpu), var(--ram)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .tile.gauge { padding-bottom: 30px; }

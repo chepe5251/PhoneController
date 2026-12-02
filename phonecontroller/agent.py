@@ -1,10 +1,14 @@
 """El agente: reune monitor, audio, musica, Claude Code, clima, adb y acciones."""
 import logging
+import math
 import secrets
 import threading
 import time
+from collections import deque
 
-from . import __version__, catalog, claude_setup, clipboard, config as config_mod, files, keys, remote, screen, security
+from . import __version__, appvolume, calendar_ics, catalog, claude_setup, clipboard, config as config_mod, files, keys
+from . import radio as radio_mod
+from . import remote, screen, security
 from . import usage as usage_mod
 from . import weather as weather_mod
 from . import widgets as widgets_mod
@@ -14,6 +18,7 @@ from .alerts import AlertMonitor
 from .approvals import ApprovalCenter
 from .aiusage import AIUsage
 from .brightness import Brightness
+from .calendar_ics import CalendarFeed
 from .events import EventBus
 from .github import GitHub
 from .audio import AudioController
@@ -25,6 +30,8 @@ from .weather import Weather
 
 log = logging.getLogger(__name__)
 
+NOTIFY_LEVELS = ("info", "success", "warning", "danger")
+NOTIFY_RATE = (20, 60)  # como mucho 20 avisos por minuto
 SYSTEM_KEYS = ("cpu", "cores", "ghz", "mem", "gpu", "net", "disk_io", "drives", "battery",
                "uptime", "cpu_name", "threads", "gpu_name")
 
@@ -53,6 +60,9 @@ class Agent:
         self.brightness = Brightness()
         self.github = GitHub(config, self.events)
         self.ai = AIUsage(config)
+        self.calendar = CalendarFeed(config)
+        self._notify_times = deque()
+        self._notify_lock = threading.Lock()
         self._audio_state = {"volume": None, "muted": None, "mic_muted": None}
         self._audio_lock = threading.Lock()
         self._stop = threading.Event()
@@ -70,13 +80,15 @@ class Agent:
         self.alerts.start()
         self.github.start()
         self.ai.start()
+        self.calendar.start()
         threading.Thread(target=self._audio_loop, name="audio-poll", daemon=True).start()
         threading.Thread(target=self._slow_loop, name="slow-poll", daemon=True).start()
         log.info("PhoneController %s iniciado", __version__)
 
     def stop(self):
         self._stop.set()
-        for part in (self.monitor, self.media, self.claude, self.weather, self.usage, self.adb, self.alerts, self.github, self.ai):
+        for part in (self.monitor, self.media, self.claude, self.weather, self.usage, self.adb, self.alerts, self.github, self.ai,
+                     self.calendar):
             try:
                 part.stop()
             except Exception:  # noqa: BLE001
@@ -148,6 +160,8 @@ class Agent:
             "brightness": self.brightness.snapshot(),
             "github": self.github.snapshot(),
             "ai": self.ai.snapshot(),
+            "calendar": self.calendar.snapshot(),
+            "radio": {"stations": self.config.section("radio")["stations"]},
             "pc": self._pc_presence(),
             "shortcuts": self.config.public_shortcuts(),
             "panel": self.config.section("panel"),
@@ -186,7 +200,7 @@ class Agent:
         try:
             if "volume" in body:
                 value = body["volume"]
-                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                     return False, "volumen no valido"
                 self.audio.set_volume(value)
             if "muted" in body:
@@ -203,6 +217,86 @@ class Agent:
         self._refresh_audio()
         with self._audio_lock:
             return True, dict(self._audio_state)
+
+    # -- mezclador por aplicacion -----------------------------------------------------------
+    def mixer_list(self):
+        try:
+            apps = appvolume.list_sessions()
+        except OSError as exc:
+            log.info("mezclador: %s", exc)
+            return False, "no hay altavoz disponible"
+        return True, [{"key": a["key"], "name": a["name"], "volume": a["volume"], "muted": a["muted"]} for a in apps]
+
+    def mixer_set(self, body):
+        key = body.get("key")
+        if not isinstance(key, str) or not key or len(key) > 120:
+            return False, "aplicacion no valida"
+        try:
+            if "volume" in body:
+                value = body["volume"]
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                    return False, "volumen no valido"
+                appvolume.set_volume(key, value)
+            elif "muted" in body:
+                if not isinstance(body["muted"], bool):
+                    return False, "valor no valido"
+                appvolume.set_mute(key, body["muted"])
+            else:
+                return False, "falta el volumen"
+        except ValueError:
+            return False, "esa aplicacion ya no esta sonando"
+        except OSError as exc:
+            log.info("mezclador: %s", exc)
+            return False, "no hay altavoz disponible"
+        return self.mixer_list()
+
+    # -- avisos desde scripts del PC (webhook de entrada) -------------------------------------
+    def notify(self, body):
+        if not self.config.section("webhooks").get("enabled"):
+            return 403, "los avisos externos estan desactivados en la configuracion del PC"
+        title = body.get("title")
+        message = body.get("message", "")
+        level = body.get("level", "info")
+        if not isinstance(title, str) or not title.strip() or len(title) > 80:
+            return 400, "title debe ser texto de 1 a 80 caracteres"
+        if not isinstance(message, str) or len(message) > 300:
+            return 400, "message debe ser texto de hasta 300 caracteres"
+        if level not in NOTIFY_LEVELS:
+            return 400, "level debe ser info, success, warning o danger"
+        now = time.monotonic()
+        with self._notify_lock:
+            while self._notify_times and now - self._notify_times[0] > NOTIFY_RATE[1]:
+                self._notify_times.popleft()
+            if len(self._notify_times) >= NOTIFY_RATE[0]:
+                return 429, "demasiados avisos; espera un minuto"
+            self._notify_times.append(now)
+        clean = lambda text: " ".join(text.split())  # noqa: E731 - sin saltos de linea en el banner
+        event = self.events.emit("notify", clean(title), clean(message), level=level)
+        return 200, event["id"]
+
+    def rotate_notify_token(self):
+        return self.config.rotate_notify_token()
+
+    # -- calendario y radio (configuracion) ---------------------------------------------------
+    def calendar_test(self, body):
+        url = body.get("url")
+        days = body.get("days", 7)
+        try:
+            url = config_mod.validate_web_url(url, "el enlace", schemes=("http", "https", "webcal"))
+            if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 30:
+                days = 7
+            events = calendar_ics.fetch_upcoming(url, days=days, limit=CalendarFeed.LIMIT)
+        except config_mod.ValidationError as exc:
+            return False, str(exc)
+        except Exception as exc:  # noqa: BLE001 - se muestra al usuario sin la URL
+            return False, calendar_ics.describe_error(exc)
+        return True, events
+
+    def radio_search(self, query):
+        try:
+            return True, radio_mod.search(query)
+        except OSError as exc:
+            return False, str(exc)
 
     def _pc_presence(self):
         try:
@@ -386,6 +480,7 @@ class Agent:
             },
             "status": self.status(),
             "claude_hooks": self._hooks,
+            "notify_token": self.config.notify_token,
         }
 
     def status(self):

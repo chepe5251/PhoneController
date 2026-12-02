@@ -23,6 +23,10 @@ Ademas:
 
 - **Alertas** con vibracion: CPU o memoria altas durante varios minutos, poco disco o bateria del PC baja.
 - **GitHub** (opcional, con la CLI `gh`): PRs que esperan tu revision y el CI de tus PRs, con aviso cuando pasa o falla.
+- **Volumen por aplicacion**: el mezclador de Windows en el movil (Chrome, Spotify, Discord, un juego...), con silencio por app.
+- **Agenda**: los proximos eventos de tu calendario de Google, Outlook o cualquier enlace iCal (`.ics`), con eventos repetidos.
+- **Radio**: emisoras de internet que suenan en el altavoz del movil; se buscan en el directorio abierto radio-browser.info.
+- **Webhooks**: un acceso directo puede llamar a Home Assistant, IFTTT, n8n, Discord... y tus scripts del PC pueden mostrar avisos en el movil.
 - **Reloj ambiente** cuando el PC esta bloqueado o sin usar: un reloj grande y tenue que se mueve para no marcar la pantalla.
 - **Hacer sonar el movil** desde el PC para encontrarlo.
 - Atenuacion nocturna, pequeno desplazamiento periodico del contenido para pantallas OLED, pantalla encendida mientras esta enchufado y reconexion automatica del cable (incluso si adb se queda colgado).
@@ -100,6 +104,7 @@ Abre **PhoneController - Configuracion** desde el menu Inicio. Desde ahi puedes:
 - Editar los accesos directos: acciones integradas, webs o enlaces (`https:`, `ms-settings:`, `spotify:`...), programas, combinaciones de teclas o texto que se escribe. Cada uno se puede probar antes de guardarlo.
 - Activar o desactivar el mando, la vista de pantalla, el portapapeles, el tiempo de uso, Claude Code y sus avisos.
 - Elegir la ciudad para el clima (Open-Meteo, sin cuenta).
+- Pegar el enlace iCal de tu calendario, elegir emisoras de radio y activar los avisos desde scripts.
 - Ajustar la atenuacion nocturna y el reloj.
 
 La configuracion se guarda en `%APPDATA%\PhoneController\config.json` y los registros en
@@ -119,7 +124,9 @@ La configuracion se guarda en `%APPDATA%\PhoneController\config.json` y los regi
 - **Tiempo de uso:** se guarda solo el nombre del programa activo, en `%LOCALAPPDATA%\PhoneController\usage`, y los archivos se borran a los 14 dias.
 - **Bandeja:** los archivos del movil van a `Descargas\PhoneController` y las notas a `Documentos\PhoneController\notas.md`. Los nombres se limpian para que no puedan salir de esa carpeta, y las descargas al movil se sirven siempre como adjunto (nunca se abren dentro del panel). Desde el movil se puede *mostrar* un archivo en el Explorador del PC, pero nunca ejecutarlo.
 - **Suspender, reiniciar y apagar** exigen mantener pulsado el boton, y el agente rechaza la orden si no llega confirmada. Reiniciar y apagar dan 10 segundos de margen; tienes "Cancelar apagado".
-- **Conexiones salientes:** el clima (Open-Meteo), solo si eliges una ciudad, y GitHub mediante tu `gh`, solo si activas esa funcion. No hay telemetria ni comprobacion de actualizaciones.
+- **Conexiones salientes:** el clima (Open-Meteo), solo si eliges una ciudad; GitHub mediante tu `gh`, solo si activas esa funcion; tu calendario, solo si pegas su enlace (cada 15 minutos); radio-browser.info, solo cuando buscas emisoras en la configuracion; y las URL de tus accesos de tipo Webhook, solo cuando los pulsas. Las emisoras de radio las descarga el movil, no el PC. No hay telemetria ni comprobacion de actualizaciones.
+- **Agenda:** el enlace del calendario (que en Google y Outlook lleva un secreto) nunca sale del PC; el movil solo recibe los eventos de los proximos dias.
+- **Webhooks:** el movil solo ve el nombre y el icono del acceso, nunca su URL ni su cuerpo. Los avisos de entrada (`POST /api/notify`) estan desactivados por defecto, solo se aceptan desde este PC y usan un token propio que no sirve para nada mas; se puede regenerar desde la configuracion.
 
 ## Uso avanzado
 
@@ -154,6 +161,20 @@ Pasos disponibles:
 - `builtin` (una accion integrada, salvo suspender, reiniciar o apagar).
 
 Una macro admite hasta 40 pasos, y sus esperas pueden sumar como mucho 60 segundos.
+
+### Avisos desde scripts
+
+Con **Avisos desde scripts** activado en la configuracion (donde tambien se ve el token), cualquier
+script o tarea programada del PC puede mostrar un aviso en el movil:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8790/api/notify `
+  -Headers @{ "X-PC-Token" = "<token de avisos>" } -ContentType "application/json" `
+  -Body '{"title": "Copia terminada", "message": "Todo correcto", "level": "success"}'
+```
+
+`title` es obligatorio (hasta 80 caracteres), `message` admite hasta 300 y `level` puede ser `info`,
+`success`, `warning` o `danger`. Como mucho 20 avisos por minuto.
 
 Enlaces directos a una pagina del panel: `http://127.0.0.1:8790/?p=2` abre Mando. Los numeros van
 de 0 a 5: Inicio, Control, Mando, Sistema, Claude y Enfoque.

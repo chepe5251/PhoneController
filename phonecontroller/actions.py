@@ -4,6 +4,7 @@ El movil solo envia el id de un acceso directo que ya existe en config.json, o
 el nombre de una accion integrada. Nunca rutas, comandos ni argumentos.
 """
 import ctypes
+import json
 import logging
 import os
 import shlex
@@ -11,6 +12,8 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 
 from . import catalog, keys
 
@@ -21,6 +24,14 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 HWND_BROADCAST = 0xFFFF
 WM_SYSCOMMAND = 0x0112
 SC_MONITORPOWER = 0xF170
+WEBHOOK_TIMEOUT = 8
+USER_AGENT = "PhoneController/1.0"
+
+# Solo http y https, sin seguir redirecciones: un webhook nunca acaba leyendo file:// ni otra URL
+_WEBHOOK_OPENER = urllib.request.OpenerDirector()
+for _handler in (urllib.request.ProxyHandler(), urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(),
+                 urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
+    _WEBHOOK_OPENER.add_handler(_handler)
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 
@@ -65,6 +76,8 @@ class ActionRunner:
             keys.send_combo(value)
         elif kind == "text":
             keys.type_text(value)
+        elif kind == "webhook":
+            post_webhook(value, item.get("args", ""))
         elif kind == "macro":
             from .config import parse_macro
             steps = parse_macro(value)
@@ -186,3 +199,32 @@ class ActionRunner:
             os.startfile(target, arguments=args) if args else os.startfile(target)  # noqa: S606
         except OSError as exc:
             raise ActionError(f"no se pudo abrir '{target}': {exc.strerror or exc}") from None
+
+
+def post_webhook(url, body="", timeout=WEBHOOK_TIMEOUT):
+    """POST a la URL configurada. El cuerpo va como JSON si lo es y si no como texto.
+
+    Devuelve el codigo HTTP; lanza ActionError si no responde o responde con error.
+    """
+    body = body or ""
+    ctype = "text/plain; charset=utf-8"
+    if body:
+        try:
+            json.loads(body)
+            ctype = "application/json"
+        except ValueError:
+            pass
+    req = urllib.request.Request(url, data=body.encode("utf-8"), method="POST",
+                                 headers={"User-Agent": USER_AGENT, "Content-Type": ctype})
+    try:
+        with _WEBHOOK_OPENER.open(req, timeout=timeout) as resp:
+            resp.read(64 * 1024)
+            status = resp.status
+    except urllib.error.HTTPError as exc:
+        raise ActionError(f"el webhook respondio {exc.code}") from None
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        reason = getattr(exc, "reason", None) or exc
+        raise ActionError(f"no se pudo llamar al webhook: {reason}") from None
+    if not 200 <= status < 300:
+        raise ActionError(f"el webhook respondio {status}")
+    return status

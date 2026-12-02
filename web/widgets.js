@@ -98,6 +98,191 @@
 
     const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+    // ------------------------------------------------------------ volumen por app
+    function mixerSend(t, body) {
+      h.api("/api/mixer", { body: body }).then((d) => mixerPaint(t, d.apps)).catch((e) => h.toast(e.message, true));
+    }
+
+    function mixerPaint(t, apps, err) {
+      const box = t.q(".mx-rows");
+      if (!apps || !apps.length) {
+        t.apps = apps || null;
+        t.rows.clear();
+        html(box, '<div class="empty">' + esc(apps ? h.tr("Ninguna app esta sonando") : err || h.tr("Sin datos")) + "</div>");
+        return;
+      }
+      t.apps = apps;
+      const empty = box.querySelector(".empty");
+      if (empty) empty.remove();
+      const keys = new Set(apps.map((a) => a.key));
+      t.rows.forEach((row, key) => { if (!keys.has(key)) { row.remove(); t.rows.delete(key); } });
+      apps.forEach((a, i) => {
+        let row = t.rows.get(a.key);
+        if (!row) {
+          row = document.createElement("div");
+          row.className = "mx-row";
+          row.dataset.key = a.key;
+          row.innerHTML = '<button class="mx-mute" type="button"></button><div class="mx-main"><span class="mx-name"></span>' +
+            '<div class="mx-ctl"><input type="range" min="0" max="100" step="1" class="mx-range"><b class="mx-val"></b></div></div>';
+          t.rows.set(a.key, row);
+        }
+        if (box.children[i] !== row) box.insertBefore(row, box.children[i] || null);
+        setText(row.querySelector(".mx-name"), a.name);
+        const r = row.querySelector(".mx-range");
+        if (t.drag !== a.key && Date.now() - (t.sent[a.key] || 0) > 1500) {
+          r.value = a.volume;
+          r.style.setProperty("--p", a.volume + "%");
+          setText(row.querySelector(".mx-val"), String(a.volume));
+        }
+        row.classList.toggle("muted", !!a.muted);
+        const b = row.querySelector(".mx-mute");
+        if (b.dataset.m !== String(!!a.muted)) {
+          b.dataset.m = String(!!a.muted);
+          b.innerHTML = icon(a.muted ? "volume-x" : "volume");
+          b.setAttribute("aria-label", a.muted ? h.tr("Quitar silencio") : h.tr("Silenciar"));
+        }
+      });
+    }
+
+    // ------------------------------------------------------------ agenda
+    function calDate(v) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || "");
+      return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(v);   // dia completo = medianoche LOCAL
+    }
+
+    function calDay(d, now) {
+      const a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - a) / 86400000);
+      if (diff <= 0) return h.tr("Hoy");
+      if (diff === 1) return h.tr("Mañana");
+      return d.toLocaleDateString(h.lang, { weekday: "long", day: "numeric" });
+    }
+
+    function calTime(o, now) {
+      if (o.s <= now) return h.tr("Ahora");
+      if (o.e.all_day) return h.tr("Todo el dia");
+      return o.s.toLocaleTimeString(h.lang, { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function calPaint(t, now, s) {
+      const c = s && s.calendar;
+      const sig = Math.floor(now.getTime() / 60000) + "|" + JSON.stringify(c || null);
+      if (sig === t.sig) return;
+      t.sig = sig;
+      const rows = t.q(".w-rows"), warn = t.q(".cal-warn");
+      if (!c) {
+        setText(warn, "");
+        html(rows, '<div class="empty">' + h.tr("Conecta un calendario en la configuracion del PC") + "</div>");
+        return;
+      }
+      setText(warn, c.error ? h.tr("sin conexion") : "");
+      warn.title = c.error || "";
+      const evs = (c.events || []).map((e) => ({ e: e, s: calDate(e.start), x: calDate(e.end) }))
+        .filter((o) => !isNaN(o.s) && !isNaN(o.x) && o.x > now);
+      if (!evs.length) {
+        html(rows, '<div class="empty">' + esc(c.error && !c.updated ? c.error : h.tr("Nada en los proximos dias")) + "</div>");
+        return;
+      }
+      let out = "", last = "";
+      if (t.h === 1) {
+        evs.slice(0, 2).forEach((o) => {
+          const when = o.s <= now ? h.tr("Ahora") : calDay(o.s, now) + " · " + calTime(o, now);
+          out += '<div class="w-row cal-ev' + (o.s <= now ? " now" : "") + '"><small class="cal-t">' + esc(when) + "</small><span>" + esc(o.e.title) + "</span></div>";
+        });
+      } else {
+        evs.slice(0, t.h * 4).forEach((o) => {
+          const day = calDay(o.s < now ? now : o.s, now);
+          if (day !== last) { out += '<div class="cal-day">' + esc(day) + "</div>"; last = day; }
+          out += '<div class="w-row cal-ev' + (o.s <= now ? " now" : "") + '"><small class="cal-t">' + esc(calTime(o, now)) + "</small><span>" +
+            esc(o.e.title) + "</span>" + (t.w >= 3 && o.e.location ? '<small class="cal-loc">' + esc(o.e.location) + "</small>" : "") + "</div>";
+        });
+      }
+      html(rows, out);
+    }
+
+    // ------------------------------------------------------------ radio (suena en el movil)
+    const radio = { audio: null, url: "", state: "stopped", tiles: new Set() };
+    try { radio.url = localStorage.getItem("pc.radio") || ""; } catch (e) { /* sin almacenamiento */ }
+    const RADIO_STATE = { stopped: "Radio", loading: "Conectando…", playing: "En directo", error: "No se puede reproducir" };
+
+    function radioStations() { return ((lastState && lastState.radio) || {}).stations || []; }
+
+    function radioCurrent() {
+      const list = radioStations();
+      return list.find((x) => x.url === radio.url) || list[0] || null;
+    }
+
+    function radioSet(state) {
+      radio.state = state;
+      radio.tiles.forEach((t) => { try { radioPaint(t); } catch (e) { /* un widget roto no tumba el panel */ } });
+    }
+
+    function radioPlayer() {
+      if (radio.audio) return radio.audio;
+      const a = new Audio();
+      a.preload = "none";
+      a.addEventListener("playing", () => { if (radio.state !== "stopped") radioSet("playing"); });
+      a.addEventListener("waiting", () => { if (radio.state === "playing") radioSet("loading"); });
+      a.addEventListener("error", () => { if (radio.state !== "stopped") radioSet("error"); });
+      radio.audio = a;
+      return a;
+    }
+
+    function radioRemember(url) {
+      radio.url = url;
+      try { localStorage.setItem("pc.radio", url); } catch (e) { /* sin almacenamiento */ }
+    }
+
+    function radioPlay(st) {
+      if (!st) return;
+      const a = radioPlayer();
+      radioRemember(st.url);
+      radioSet("loading");
+      a.src = st.url;
+      a.play().catch((e) => { if (e && e.name !== "AbortError" && radio.url === st.url && radio.state !== "stopped") radioSet("error"); });
+      if ("mediaSession" in navigator && window.MediaMetadata) {
+        try { navigator.mediaSession.metadata = new MediaMetadata({ title: st.name, artist: "Radio" }); } catch (e) { /* opcional */ }
+      }
+    }
+
+    function radioStop() {
+      radio.state = "stopped";
+      if (radio.audio) { radio.audio.pause(); radio.audio.removeAttribute("src"); radio.audio.load(); }
+      radioSet("stopped");
+    }
+
+    function radioStep(dir) {
+      const list = radioStations();
+      if (!list.length) return;
+      const i = Math.max(0, list.findIndex((x) => x.url === (radioCurrent() || {}).url));
+      const next = list[(i + dir + list.length) % list.length];
+      if (radio.state === "stopped" || radio.state === "error") { radioRemember(next.url); radioSet("stopped"); } else radioPlay(next);
+    }
+
+    function radioPaint(t) {
+      const list = radioStations(), cur = radioCurrent(), on = radio.state === "playing" || radio.state === "loading";
+      setText(t.q(".wr-name"), cur ? cur.name : h.tr("Sin emisoras"));
+      setText(t.q(".wr-state"), cur ? h.tr(RADIO_STATE[radio.state]) : h.tr("Añadelas en la configuracion del PC"));
+      t.el.classList.toggle("playing", radio.state === "playing");
+      t.el.classList.toggle("loading", radio.state === "loading");
+      t.el.classList.toggle("failed", radio.state === "error");
+      h.setIcon(t.q(".wr-play"), on ? "pause" : "play");
+      t.q(".wr-play").disabled = !cur;
+      t.q(".wr-prev").hidden = t.q(".wr-next").hidden = list.length < 2 || t.w < 3;
+      const box = t.q(".wr-list");
+      if (!box) return;
+      const sig = JSON.stringify(list);
+      if (box.dataset.sig !== sig) {
+        box.dataset.sig = sig;
+        box.innerHTML = list.map((x, i) => '<button type="button" class="wr-st" data-i="' + i + '"><span>' + esc(x.name) + "</span><i></i></button>").join("");
+      }
+      Array.prototype.forEach.call(box.children, (b, i) => {
+        const mine = !!cur && !!list[i] && list[i].url === cur.url;
+        b.classList.toggle("cur", mine);
+        b.classList.toggle("live", mine && on);
+      });
+    }
+
     // ------------------------------------------------------------ catalogo de widgets
     const W = {
       clock: {
@@ -510,6 +695,80 @@
         },
         tick(t) { if (t.bat) { setText(t.q(".wb-v"), Math.round(t.bat.level * 100) + "%"); setText(t.q(".wb-s"), t.bat.charging ? h.tr("cargando") : h.tr("Bateria del movil")); } }
       },
+      mixer: {
+        cls: "w-list w-mixer",
+        init(t) {
+          t.el.innerHTML = '<div class="w-head">' + icon("sliders") + h.tr("Volumen por app") + '</div><div class="mx-rows"><div class="empty">' + h.tr("Cargando…") + "</div></div>";
+          t.rows = new Map();
+          t.sent = {};
+          t.at = 0;
+          t.busy = false;
+          t.drag = null;
+          const box = t.q(".mx-rows"), timers = {};
+          box.addEventListener("input", (e) => {
+            const row = e.target.closest(".mx-row");
+            if (!row) return;
+            const key = row.dataset.key, v = +e.target.value;
+            t.drag = key;
+            t.sent[key] = Date.now();
+            e.target.style.setProperty("--p", v + "%");
+            setText(row.querySelector(".mx-val"), String(v));
+            clearTimeout(timers[key]);
+            timers[key] = setTimeout(() => { t.sent[key] = Date.now(); mixerSend(t, { key: key, volume: v }); }, 200);
+          });
+          box.addEventListener("change", () => { setTimeout(() => { t.drag = null; }, 1200); });
+          box.addEventListener("click", (e) => {
+            const btn = e.target.closest(".mx-mute");
+            if (!btn) return;
+            const key = btn.closest(".mx-row").dataset.key, app = (t.apps || []).find((a) => a.key === key);
+            if (!app) return;
+            h.vibrate(10);
+            mixerSend(t, { key: key, muted: !app.muted });
+          });
+        },
+        render(t) {
+          if (!t.visible || t.busy || Date.now() - t.at < 2000) return;
+          t.busy = true;
+          t.at = Date.now();
+          h.api("/api/mixer").then((d) => mixerPaint(t, d.apps)).catch((e) => mixerPaint(t, null, e.message)).finally(() => { t.busy = false; });
+        }
+      },
+      calendar: {
+        cls: "w-list w-cal",
+        init(t) { t.el.innerHTML = '<div class="w-head">' + icon("calendar") + h.tr("Agenda") + '<small class="cal-warn"></small></div><div class="w-rows"></div>'; t.sig = ""; },
+        render(t, s) { calPaint(t, new Date(), s); },
+        tick(t, now, s) { calPaint(t, now, s); }
+      },
+      radio: {
+        cls: "w-radio",
+        init(t) {
+          t.el.innerHTML = '<div class="wr-main"><span class="wr-ic">' + icon("radio") + '</span><div class="wr-info"><small class="wr-state">Radio</small><b class="wr-name">--</b></div>' +
+            '<div class="wr-ctl"><button type="button" class="round small wr-prev" data-icon="prev"></button><button type="button" class="round small wr-play" data-icon="play"></button>' +
+            '<button type="button" class="round small wr-next" data-icon="next"></button></div></div>' + (t.h >= 2 ? '<div class="wr-list"></div>' : "");
+          h.hydrate(t.el);
+          radio.tiles.add(t);
+          t.q(".wr-play").addEventListener("click", () => {
+            h.vibrate(10);
+            if (radio.state === "playing" || radio.state === "loading") radioStop(); else radioPlay(radioCurrent());
+          });
+          t.q(".wr-prev").addEventListener("click", () => { h.vibrate(8); radioStep(-1); });
+          t.q(".wr-next").addEventListener("click", () => { h.vibrate(8); radioStep(1); });
+          const box = t.q(".wr-list");
+          if (box) box.addEventListener("click", (e) => {
+            const b = e.target.closest(".wr-st");
+            if (!b) return;
+            const st = radioStations()[+b.dataset.i];
+            if (!st) return;
+            h.vibrate(10);
+            if (b.classList.contains("live")) radioStop(); else radioPlay(st);
+          });
+          radioPaint(t);
+        },
+        render(t) {
+          if (radio.state !== "stopped" && radio.url && !radioStations().some((x) => x.url === radio.url)) radioStop();
+          radioPaint(t);
+        }
+      },
       label: {
         cls: "w-label",
         init(t) { t.el.textContent = t.params.text || ""; }
@@ -522,6 +781,7 @@
       if (sig === layoutSig) return false;
       layoutSig = sig;
       tiles = [];
+      radio.tiles.clear();
       pagesEl.querySelectorAll(".page-dash").forEach((p) => p.remove());
       const first = pagesEl.firstElementChild;
       layout.pages.forEach((page, n) => {

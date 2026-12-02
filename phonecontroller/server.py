@@ -29,8 +29,9 @@ PAGES = {
     "/index.html": "index.html",
     "/settings": "settings.html",
 }
+# media-src abierto: la radio reproduce emisoras de cualquier servidor (solo audio, nunca scripts)
 PAGE_CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
-            "connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; "
+            "connect-src 'self'; media-src 'self' https: http:; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; "
             "base-uri 'none'; form-action 'none'; object-src 'none'")
 
 MANIFEST = {
@@ -165,6 +166,10 @@ class Handler(BaseHTTPRequestHandler):
     def _is_panel(self):
         return security.token_equal(self._token(), self.agent.config.panel_token) or self._is_admin()
 
+    def _is_notify(self):
+        # Token propio de los avisos externos: no sirve para nada mas
+        return security.token_equal(self._token(), self.agent.config.notify_token)
+
     def _is_hook(self):
         # Solo el token del hook: ni el panel ni la configuracion pueden hacerse pasar por Claude Code
         return security.token_equal(self._token(), self.agent.config.hook_token)
@@ -238,10 +243,21 @@ class Handler(BaseHTTPRequestHandler):
                 if route == "/api/files":
                     return self._json(200, {"ok": True, **self.agent.files_list()})
                 return self._download(urllib.parse.unquote(route[len("/api/files/"):]))
+            if route == "/api/mixer":
+                if not self._is_panel():
+                    return self._error(403, "token no valido")
+                ok, result = self.agent.mixer_list()
+                return self._json(200 if ok else 409, {"ok": ok, "apps" if ok else "error": result})
             if route == "/api/settings":
                 if not self._is_admin():
                     return self._error(403, "se necesita acceso de administrador")
                 return self._json(200, self.agent.settings_payload())
+            if route == "/api/radio/search":
+                if not self._is_admin():
+                    return self._error(403, "se necesita acceso de administrador")
+                query = urllib.parse.parse_qs(url.query).get("q", [""])[0]
+                ok, result = self.agent.radio_search(query)
+                return self._json(200 if ok else 502, {"ok": ok, "results" if ok else "error": result})
             if route == "/api/geocode":
                 if not self._is_admin():
                     return self._error(403, "se necesita acceso de administrador")
@@ -292,6 +308,16 @@ class Handler(BaseHTTPRequestHandler):
                 if not session:
                     return self._error(403, "codigo caducado o no valido; abre de nuevo la configuracion desde el PC")
                 return self._json(200, {"ok": True, "token": session})
+            if route == "/api/notify":
+                if not self._is_notify():
+                    return self._error(403, "token no valido")
+                status, result = self.agent.notify(body)
+                return self._json(status, {"ok": True, "id": result} if status == 200 else {"ok": False, "error": result})
+            if route == "/api/mixer":
+                if not self._is_panel():
+                    return self._error(403, "token no valido")
+                ok, result = self.agent.mixer_set(body)
+                return self._json(200 if ok else 400, {"ok": ok, "apps" if ok else "error": result})
             if route == "/api/action":
                 if not self._is_panel():
                     return self._error(403, "token no valido")
@@ -349,6 +375,11 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/claude-hooks":
                 ok, result = self.agent.claude_hooks(body.get("action", "status"))
                 return self._json(200 if ok else 409, {"ok": ok, "hooks" if ok else "error": result})
+            if route == "/api/calendar/test":
+                ok, result = self.agent.calendar_test(body)
+                return self._json(200 if ok else 400, {"ok": ok, "events" if ok else "error": result})
+            if route == "/api/notify/rotate":
+                return self._json(200, {"ok": True, "token": self.agent.rotate_notify_token()})
             if route == "/api/test-action":
                 ok, msg = self.agent.test_shortcut(body)
                 return self._json(200 if ok else 400, {"ok": ok, "message" if ok else "error": msg})

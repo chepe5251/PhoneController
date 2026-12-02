@@ -134,6 +134,43 @@
     </div>
   </section>
 
+  <section class="card" id="secCalendar">
+    <h2>Agenda</h2>
+    <p class="hint">Pega el enlace privado iCal (.ics) de tu calendario. En Google Calendar: Configuracion › tu calendario › «Direccion secreta en formato iCal». En Outlook: Configuracion › Calendario › Calendarios compartidos › Publicar un calendario (enlace ICS). El enlace se queda en este PC; el movil solo recibe los eventos.</p>
+    <div class="grid2">
+      <label class="field wide"><span>Enlace del calendario (https:// o webcal://)</span><input type="text" data-path="calendar.url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="off" spellcheck="false"></label>
+      <label class="toggle"><input type="checkbox" data-path="calendar.enabled"><span>Mostrar la agenda en el panel (widget Agenda)</span></label>
+      <label class="field"><span>Dias a mostrar</span><input type="number" min="1" max="30" data-path="calendar.days" data-type="int"></label>
+    </div>
+    <div class="row-actions"><button class="btn" id="calTest">Probar el enlace</button></div>
+    <div class="cal-result" id="calResult"></div>
+  </section>
+
+  <section class="card" id="secRadio">
+    <h2>Radio</h2>
+    <p class="hint">Las emisoras suenan en el altavoz del movil con el widget Radio. Busca en radio-browser.info (directorio abierto, sin cuenta) o pega la direccion de un stream MP3 o AAC.</p>
+    <div class="weather-row">
+      <div class="search"><input type="search" id="radioSearch" placeholder="Buscar emisora por nombre…"><div class="results" id="radioResults"></div></div>
+    </div>
+    <div class="station-add">
+      <input type="text" id="stationName" placeholder="Nombre" maxlength="60">
+      <input type="text" id="stationUrl" placeholder="https://… direccion del stream" spellcheck="false">
+      <button class="btn" id="stationAdd">Añadir</button>
+    </div>
+    <div class="station-list" id="stationList"></div>
+  </section>
+
+  <section class="card" id="secWebhooks">
+    <h2>Avisos desde scripts</h2>
+    <p class="hint">Tus scripts y tareas programadas de este PC pueden mostrar un aviso en el movil con una peticion HTTP. Para que un boton del movil llame a un servicio (Home Assistant, IFTTT, n8n, Discord…), crea un acceso directo de tipo <b>Webhook</b>.</p>
+    <label class="toggle"><input type="checkbox" data-path="webhooks.enabled"><span><b>Aceptar avisos</b> en <code>POST /api/notify</code> (solo desde este PC y con un token propio que no sirve para nada mas)</span></label>
+    <div class="notify-box" id="notifyBox" hidden>
+      <p class="hint">Campos: <code>title</code> (obligatorio, hasta 80 caracteres), <code>message</code> (hasta 300) y <code>level</code>: <code>info</code>, <code>success</code>, <code>warning</code> o <code>danger</code>. Como mucho 20 avisos por minuto.</p>
+      <pre class="snippet" id="notifySnippet"></pre>
+      <div class="row-actions"><button class="btn" id="notifyCopy">Copiar el ejemplo</button><button class="btn" id="notifyTry">Enviar un aviso de prueba</button><button class="btn danger" id="notifyRotate">Generar otro token</button></div>
+    </div>
+  </section>
+
   <section class="card" id="secPanel">
     <h2>Pantalla del panel</h2>
     <div class="grid2">
