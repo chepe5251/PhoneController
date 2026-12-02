@@ -21,6 +21,8 @@ El panel es una app web que se instala en el movil desde Chrome y se abre a **pa
 
 Ademas:
 
+- **Paginas de widgets**: hasta 5 paginas propias con hasta 24 widgets cada una, en una cuadricula de 6 x 3 en horizontal (2 columnas en vertical). Hay 36 widgets: relojes, medidores, red, procesos, discos, clima, musica, volumen por app, radio, accesos directos, Claude Code, uso de IA, permisos, GitHub, agenda, temporizador, notas, pantalla del PC y mas. Se editan en la configuracion del PC arrastrandolos en una vista previa, o se parte de una plantilla: Clasico, Desarrollo, Musica, Sistema, Botonera, Reloj de mesa, Concentracion o Minimo. Las paginas fijas (Control, Mando, Sistema...) se pueden ocultar u ordenar.
+- **Uso de IA**: la cuota oficial de Codex (ventana de 5 horas y semanal, con la hora de reinicio), los tokens de Claude Code de las ultimas 5 horas y 7 dias, y las sesiones de Claude Code, Codex y WSL en una sola lista.
 - **Alertas** con vibracion: CPU o memoria altas durante varios minutos, poco disco o bateria del PC baja.
 - **GitHub** (opcional, con la CLI `gh`): PRs que esperan tu revision y el CI de tus PRs, con aviso cuando pasa o falla.
 - **Volumen por aplicacion**: el mezclador de Windows en el movil (Chrome, Spotify, Discord, un juego...), con silencio por app.
@@ -103,7 +105,8 @@ Abre **PhoneController - Configuracion** desde el menu Inicio. Desde ahi puedes:
 
 - Ver el estado del movil y abrir el panel en el.
 - Editar los accesos directos: acciones integradas, webs o enlaces (`https:`, `ms-settings:`, `spotify:`...), programas, combinaciones de teclas o texto que se escribe. Cada uno se puede probar antes de guardarlo.
-- Activar o desactivar el mando, la vista de pantalla, el portapapeles, el tiempo de uso, Claude Code y sus avisos.
+- Montar las paginas de widgets del panel, desde cero o con una plantilla, y elegir que paginas fijas se ven.
+- Activar o desactivar el mando, la vista de pantalla, el portapapeles, el tiempo de uso, Claude Code, el uso de IA y los avisos.
 - Elegir la ciudad para el clima (Open-Meteo, sin cuenta).
 - Pegar el enlace iCal de tu calendario, elegir emisoras de radio y activar los avisos desde scripts.
 - Elegir el idioma (automatico, espanol o ingles) y ajustar la atenuacion nocturna y el reloj.
@@ -122,6 +125,7 @@ La configuracion se guarda en `%APPDATA%\PhoneController\config.json` y los regi
 - **El mando da control total del PC.** Con el touchpad y el teclado activados, el movil equivale a un raton y un teclado conectados al PC: quien lo tenga desbloqueado y enchufado puede hacer lo mismo que tu sentado delante, incluido abrir programas y ejecutar ordenes. Si no lo quieres, desactiva **Mando** en la configuracion; el resto del panel sigue funcionando.
 - **Claude Code:** se lee solo el final de los archivos de sesion para saber su estado. Nunca se leen ni se envian los mensajes de la conversacion, y no se usan credenciales. Los avisos de los hooks llevan solo el tipo de aviso y el titulo de la sesion.
 - **Permisos de Claude Code:** estan desactivados por defecto y solo se activan desde la configuracion del PC. Con ellos activos, quien tenga el movil desbloqueado y enchufado puede aprobar acciones de Claude Code, aunque el **Mando** este desactivado. Para aprobar se muestra lo que Claude quiere hacer (comando, archivo y cambios). El hook tiene su propio token: el panel no puede hacerse pasar por Claude Code, y el hook no puede decidir.
+- **Uso de IA:** se leen los archivos de sesion de Codex (`~/.codex/sessions`) y las transcripciones de Claude Code de este PC solo para sacar los limites, el estado y los contadores de tokens. El contenido de los mensajes no se guarda ni se envia, y no se usan credenciales. De WSL solo se pregunta que distribuciones estan en marcha, sin arrancar ninguna.
 - **Tiempo de uso:** se guarda solo el nombre del programa activo, en `%LOCALAPPDATA%\PhoneController\usage`, y los archivos se borran a los 14 dias.
 - **Bandeja:** los archivos del movil van a `Descargas\PhoneController` y las notas a `Documentos\PhoneController\notas.md`. Los nombres se limpian para que no puedan salir de esa carpeta, y las descargas al movil se sirven siempre como adjunto (nunca se abren dentro del panel). Desde el movil se puede *mostrar* un archivo en el Explorador del PC, pero nunca ejecutarlo.
 - **Suspender, reiniciar y apagar** exigen mantener pulsado el boton, y el agente rechaza la orden si no llega confirmada. Reiniciar y apagar dan 10 segundos de margen; tienes "Cancelar apagado".
@@ -202,9 +206,13 @@ Estructura:
   - `audio.py`: volumen por COM;
   - `media.py` con `helpers/nowplaying.ps1`: lo que suena;
   - `remote.py`, `screen.py` y `clipboard.py`: mando;
-  - `claude.py`, `usage.py`, `weather.py`;
+  - `claude.py`, `approvals.py`, `claude_setup.py` y `helpers/claude_hook.py`: Claude Code y sus permisos;
+  - `aiusage.py`: cuota de Codex, tokens de Claude Code y sesiones de Codex y WSL;
+  - `appvolume.py`: volumen por aplicacion; `brightness.py`: brillo;
+  - `calendar_ics.py`, `radio.py`, `weather.py`, `github.py`, `usage.py`, `alerts.py`, `files.py`;
+  - `widgets.py`: catalogo de widgets y plantillas;
   - `adb.py`: puente USB;
-  - `actions.py`, `config.py`.
+  - `actions.py`, `catalog.py`, `config.py`.
 - `web/` contiene el panel (`index.html`, `app.js`, `widgets.js`, `app.css`, `icons.js`, `sw.js`) y la configuracion (`settings.*`).
 - Idiomas: los textos se escriben en espanol; `web/i18n.js` los traduce con el diccionario de `web/lang-en.js` (clave: el texto en espanol; `patterns` para mensajes con datos). `tests/test_i18n.py` falla si un texto nuevo no tiene traduccion. Los datos del usuario (titulos, nombres de archivos, eventos) van dentro de `translate="no"` para que no se traduzcan.
 - `tests/` contiene las pruebas con `unittest`.
