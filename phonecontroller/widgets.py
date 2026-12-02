@@ -35,6 +35,7 @@ WIDGETS = {
     "button": ("Boton de un acceso", "star", ("1x1", "2x1", "2x2"), {"shortcut": "shortcut"}),
     "claude": ("Claude Code (resumen)", "sparkle", ("2x1", "3x1", "4x1", "6x1"), {}),
     "sessions": ("Sesiones de IA", "sparkle", ("2x2", "3x2", "4x2", "3x3"), {}),
+    "aiusage": ("Uso de IA", "activity", ("2x2", "3x2", "4x2", "3x1", "4x1", "6x1"), {}),
     "approvals": ("Permisos de Claude", "check", ("1x1", "2x1"), {}),
     "github": ("GitHub", "pr", ("2x2", "3x2", "3x3"), {}),
     "usage": ("Hoy en el PC", "clock", ("2x2", "2x3", "3x2"), {}),
@@ -75,9 +76,9 @@ TEMPLATES = {
             _w("clock", "2x2"), _w("cpu", "1x2"), _w("ram", "1x2"), _w("gpu", "1x2"), _w("disk", "1x2"),
             _w("claude", "4x1"), _w("media", "2x1")]},
     ]),
-    "desarrollo": ("Desarrollo", "Claude Code, permisos, GitHub y procesos a la vista", [
+    "desarrollo": ("Desarrollo", "Claude Code, permisos, uso de IA, GitHub y procesos a la vista", [
         {"name": "Dev", "icon": "code", "widgets": [
-            _w("claude", "4x1"), _w("approvals", "2x1"), _w("sessions", "3x2"), _w("github", "3x2")]},
+            _w("claude", "4x1"), _w("approvals", "2x1"), _w("sessions", "2x2"), _w("aiusage", "2x2"), _w("github", "2x2")]},
         {"name": "PC", "icon": "cpu", "widgets": [
             _w("cpu", "1x1"), _w("ram", "1x1"), _w("gpu", "1x1"), _w("disk", "1x1"), _w("clock", "2x1"),
             _w("procs", "3x2"), _w("net", "3x1"), _w("cores", "3x1")]},

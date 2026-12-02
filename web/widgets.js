@@ -17,6 +17,24 @@
 
     function html(el, markup) { if (el && el.innerHTML !== markup) el.innerHTML = markup; }
 
+    function fmtTok(n) {
+      n = n || 0;
+      if (n < 1000) return String(n);
+      if (n < 1e6) return (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + " k";
+      if (n < 1e9) return (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " M";
+      return (n / 1e9).toFixed(1) + " B";
+    }
+    function fmtDur(sec) {
+      sec = Math.max(0, Math.round(sec));
+      if (sec < 3600) return Math.max(1, Math.floor(sec / 60)) + " min";
+      if (sec < 86400) { const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60); return hh + " h" + (mm ? " " + mm + " min" : ""); }
+      const d = Math.floor(sec / 86400), hh = Math.floor((sec % 86400) / 3600);
+      return d + " d" + (hh ? " " + hh + " h" : "");
+    }
+    function fmtDay(ts) {
+      try { return new Date(ts * 1000).toLocaleDateString(h.lang === "en" ? "en" : "es", { day: "numeric", month: "short" }); } catch (e) { return ""; }
+    }
+
     // ------------------------------------------------------------ piezas reutilizables
     function gaugeMarkup(name, color) {
       return '<div class="ring"><div class="ring-in"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="42"/>' +
@@ -338,6 +356,59 @@
           const all = h.allSessions(s).slice(0, t.h * 2 + 1);
           html(t.q(".w-rows"), all.length ? all.map((x) => '<div class="w-row w-sess ' + esc(x.state) + '"><i class="st"></i><span>' + esc(x.title) +
             '</span><small>' + esc(x.tool_label || h.stateLabel(x.state)) + "</small></div>").join("") : '<div class="empty">' + h.tr("Sin sesiones recientes") + "</div>");
+        }
+      },
+      aiusage: {
+        cls: "w-list w-ai",
+        init(t) {
+          t.el.innerHTML = '<div class="w-head">' + icon("activity") + h.tr("Uso de IA") + '<small>' + h.tr("en este PC") + '</small></div>' +
+            '<div class="aiq"><div class="aiq-sec aiq-codex"></div><div class="aiq-sec aiq-claude"></div></div>';
+        },
+        render(t, s) {
+          const ai = s.ai || {};
+          if (!ai.enabled) {
+            html(t.q(".aiq"), '<div class="empty">' + h.tr("Activa «Uso de IA» en la configuracion del PC") + "</div>");
+            t.off = true;
+            return;
+          }
+          if (t.off) { t.off = false; t.q(".aiq").innerHTML = '<div class="aiq-sec aiq-codex"></div><div class="aiq-sec aiq-claude"></div>'; }
+          t.ai = ai;
+          this.tick(t, Date.now());
+        },
+        tick(t, now) {
+          const ai = t.ai;
+          if (!ai || t.off) return;
+          const pcNow = (now + h.clockOffset()) / 1000;
+          // Codex: porcentaje oficial del ultimo dato conocido
+          const lim = (ai.codex || {}).limits;
+          let cx = '<div class="aiq-t"><b>Codex</b>';
+          if (!lim) {
+            cx += "<small>" + h.tr("sin datos: usa Codex en este PC") + "</small></div>";
+          } else {
+            const allExpired = lim.windows.every((w) => w.expired);
+            const age = lim.as_of ? pcNow - lim.as_of : 0;
+            cx += "<small>" + esc([lim.plan ? lim.plan.charAt(0).toUpperCase() + lim.plan.slice(1) : "",
+              allExpired ? h.tr("sin datos desde") + " " + fmtDay(lim.as_of) : age > 3600 ? h.tr("dato de hace") + " " + fmtDur(age) : ""].filter(Boolean).join(" · ")) + "</small></div>";
+            cx += lim.windows.map((w) => {
+              const label = w.minutes === 300 ? "5 h" : w.minutes === 10080 ? h.tr("Semana") : fmtDur(w.minutes * 60);
+              if (w.expired) {
+                return '<div class="aiq-row off"><span>' + label + '</span><div class="bar"><i></i></div><b>—</b><small>' + h.tr("reiniciada") + "</small></div>";
+              }
+              const cls = w.used >= 90 ? " hot" : w.used >= 70 ? " warm" : "";
+              return '<div class="aiq-row' + cls + '"><span>' + label + '</span><div class="bar"><i style="width:' + w.used.toFixed(0) + '%"></i></div><b>' +
+                Math.round(w.used) + ' %</b><small>' + (w.resets_at ? fmtDur(w.resets_at - pcNow) : "") + "</small></div>";
+            }).join("");
+          }
+          html(t.q(".aiq-codex"), cx);
+          // Claude Code: tokens registrados en este PC
+          const c = ai.claude || {};
+          let cl = '<div class="aiq-t"><b>Claude Code</b><small>' + h.tr("tokens") + "</small></div>";
+          [["h5", "5 h"], ["d7", h.tr("7 dias")]].forEach((p) => {
+            const w = c[p[0]] || {};
+            cl += '<div class="aiq-row tok"><span>' + p[1] + "</span><b>" + fmtTok(w.output) + "</b><small>" + h.tr("salida") + " · " +
+              fmtTok((w.input || 0) + (w.cache_write || 0)) + " " + h.tr("entrada") + " · " + fmtTok(w.cache_read) + " " + h.tr("cache") + "</small></div>";
+          });
+          html(t.q(".aiq-claude"), cl);
         }
       },
       approvals: {

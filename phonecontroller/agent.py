@@ -12,6 +12,7 @@ from .actions import ActionError, ActionRunner
 from .adb import AdbBridge
 from .alerts import AlertMonitor
 from .approvals import ApprovalCenter
+from .aiusage import AIUsage
 from .brightness import Brightness
 from .events import EventBus
 from .github import GitHub
@@ -51,6 +52,7 @@ class Agent:
         self.notes = files.Notes()
         self.brightness = Brightness()
         self.github = GitHub(config, self.events)
+        self.ai = AIUsage(config)
         self._audio_state = {"volume": None, "muted": None, "mic_muted": None}
         self._audio_lock = threading.Lock()
         self._stop = threading.Event()
@@ -67,13 +69,14 @@ class Agent:
         self.adb.start()
         self.alerts.start()
         self.github.start()
+        self.ai.start()
         threading.Thread(target=self._audio_loop, name="audio-poll", daemon=True).start()
         threading.Thread(target=self._slow_loop, name="slow-poll", daemon=True).start()
         log.info("PhoneController %s iniciado", __version__)
 
     def stop(self):
         self._stop.set()
-        for part in (self.monitor, self.media, self.claude, self.weather, self.usage, self.adb, self.alerts, self.github):
+        for part in (self.monitor, self.media, self.claude, self.weather, self.usage, self.adb, self.alerts, self.github, self.ai):
             try:
                 part.stop()
             except Exception:  # noqa: BLE001
@@ -144,6 +147,7 @@ class Agent:
             "watches": self.alerts.watches(),
             "brightness": self.brightness.snapshot(),
             "github": self.github.snapshot(),
+            "ai": self.ai.snapshot(),
             "pc": self._pc_presence(),
             "shortcuts": self.config.public_shortcuts(),
             "panel": self.config.section("panel"),

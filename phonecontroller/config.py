@@ -40,7 +40,7 @@ DEFAULTS = {
     "weather": {"enabled": False, "name": "", "latitude": None, "longitude": None, "units": "celsius"},
     "claude": {"enabled": True, "recent_minutes": 60},
     "features": {"remote": True, "screen": True, "clipboard": True, "usage": True, "claude_alerts": True,
-                 "files": True, "github": False},
+                 "files": True, "github": False, "ai_usage": True},
     "approvals": {"enabled": False, "timeout": 90},
     "alerts": {"cpu": True, "cpu_threshold": 90, "ram": True, "ram_threshold": 92, "disk": True,
                "disk_free_gb": 10, "battery": True, "battery_pct": 20, "minutes": 3},
@@ -277,7 +277,7 @@ def validate_section(section, value, current):
         if "timeout" in value:
             out["timeout"] = _int(value["timeout"], "aprobaciones.espera", 20, 300)
     elif section == "features":
-        for key in ("remote", "screen", "clipboard", "usage", "claude_alerts", "files", "github"):
+        for key in ("remote", "screen", "clipboard", "usage", "claude_alerts", "files", "github", "ai_usage"):
             if key in value:
                 out[key] = _bool(value[key], f"funciones.{key}")
     elif section == "alerts":

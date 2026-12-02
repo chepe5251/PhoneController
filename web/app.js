@@ -458,7 +458,8 @@
     tool: ["Usando " , null],
     working: ["Pensando", null],
     waiting: ["Te toca", () => "Termino su turno y espera tu respuesta"],
-    idle: ["Inactiva", null]
+    idle: ["Inactiva", null],
+    running: ["En marcha", null]
   };
   let sessionsSig = "";
 
@@ -1680,8 +1681,10 @@
   function allSessions(s) {
     const claude = ((s.claude || {}).sessions || []).map((x) => Object.assign({ source: "Claude" }, x,
       { tool_label: x.state === "tool" ? tr("Usando") + " " + (x.tool || "") : null }));
-    const codex = ((s.codex || {}).sessions || []).map((x) => Object.assign({ source: "Codex" }, x));
-    return claude.concat(codex).sort((a, b) => a.age - b.age);
+    const ai = s.ai || {};
+    const codex = ((ai.codex || {}).sessions || []).map((x) => Object.assign({ source: "Codex" }, x, { title: "Codex · " + x.title }));
+    const wsl = (ai.wsl || []).map((n) => ({ source: "WSL", id: "wsl-" + n, title: "WSL · " + n, state: "running", age: 0 }));
+    return claude.concat(codex).sort((a, b) => a.age - b.age).concat(wsl);
   }
   const dash = window.PCDash({
     icon: icon, esc: esc, setText: setText, setIcon: setIcon, hydrate: hydrateIcons, sparkPath: sparkPath,
