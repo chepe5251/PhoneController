@@ -118,12 +118,20 @@ def cmd_run(args):
     from .config import Config
     from .server import PanelServer
 
+    marker = paths.data_dir() / "detenido"
+    if args.watchdog and marker.exists():
+        return 0  # el usuario lo detuvo a proposito: el vigilante no lo vuelve a arrancar
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = ctypes.c_void_p
     mutex = kernel32.CreateMutexW(None, False, MUTEX_NAME)
     if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
-        log.info("el agente ya esta en marcha; no se inicia otro")
+        log.debug("el agente ya esta en marcha; no se inicia otro")
         return 0
+    if not args.watchdog:
+        try:
+            marker.unlink()  # arranque manual: se levanta la pausa del vigilante
+        except OSError:
+            pass
     from .screen import make_dpi_aware
     make_dpi_aware()
     config = Config()
@@ -210,6 +218,13 @@ def cmd_stop(args):
         print("PhoneController no estaba en marcha")
         return 0
     _api(config.port, "/api/shutdown", token=config.admin_token, body={})
+    if not args.keep_watchdog:
+        # Pausa el vigilante hasta el proximo arranque manual
+        try:
+            paths.data_dir().mkdir(parents=True, exist_ok=True)
+            (paths.data_dir() / "detenido").write_text("detenido por el usuario\n", encoding="utf-8")
+        except OSError:
+            pass
     for _ in range(30):
         time.sleep(0.2)
         if not _running(config.port):
@@ -265,10 +280,12 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command")
     run = sub.add_parser("run", help="arranca el agente", parents=[common])
     run.add_argument("--port", type=int, default=None)
+    run.add_argument("--watchdog", action="store_true", help="arranque del vigilante (respeta una parada manual)")
     sub.add_parser("settings", help="abre la configuracion", parents=[common])
     sub.add_parser("open-phone", help="abre el panel en el movil", parents=[common])
     sub.add_parser("status", help="estado del agente", parents=[common])
-    sub.add_parser("stop", help="detiene el agente", parents=[common])
+    stop = sub.add_parser("stop", help="detiene el agente", parents=[common])
+    stop.add_argument("--keep-watchdog", action="store_true", help="no pausar el vigilante (para reinstalar)")
     icon = sub.add_parser("make-icon", help="genera el icono .ico", parents=[common])
     icon.add_argument("path")
     sub.add_parser("ring", help="hace sonar el movil", parents=[common])
@@ -276,7 +293,7 @@ def main(argv=None):
     hooks.add_argument("action", choices=("install", "uninstall", "status"))
     args = parser.parse_args(argv)
     if not args.command:
-        args.command, args.port = "run", None
+        args.command, args.port, args.watchdog = "run", None, False
     setup_logging(args.verbose)
     handlers = {"run": cmd_run, "settings": cmd_settings, "open-phone": cmd_open_phone,
                 "status": cmd_status, "stop": cmd_stop, "make-icon": cmd_make_icon,

@@ -11,9 +11,22 @@
 [CmdletBinding()]
 param(
     [switch]$NoAutostart,
-    [switch]$NoStart
+    [switch]$NoStart,
+    [switch]$Outside   # uso interno: ya se esta ejecutando fuera de una app empaquetada
 )
 $ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'outside.ps1')
+if (-not $Outside -and (Test-AppDataVirtualized)) {
+    Write-Host ""
+    Write-Host "    !   Este instalador se esta ejecutando dentro de una app empaquetada, que redirige AppData." -ForegroundColor Yellow
+    Write-Host "        Se vuelve a lanzar en tu sesion normal para que la instalacion sea real..." -ForegroundColor Yellow
+    $forward = @()
+    if ($NoAutostart) { $forward += '-NoAutostart' }
+    if ($NoStart) { $forward += '-NoStart' }
+    Invoke-Outside -ScriptPath $PSCommandPath -Arguments $forward
+    exit 0
+}
 
 function Step($text) { Write-Host ""; Write-Host "==> $text" -ForegroundColor Cyan }
 function Ok($text) { Write-Host "    OK  $text" -ForegroundColor Green }
@@ -89,7 +102,7 @@ else {
 # --- detener una version anterior -----------------------------------------------------
 Step 'Deteniendo PhoneController si estaba en marcha'
 try {
-    & $py.Python -I (Join-Path $src 'launcher.pyw') stop | ForEach-Object { Write-Host "    $_" }
+    & $py.Python -I (Join-Path $src 'launcher.pyw') stop --keep-watchdog | ForEach-Object { Write-Host "    $_" }
 } catch {
     Warn "No se pudo detener: $($_.Exception.Message)"
 }
@@ -136,13 +149,33 @@ New-Shortcut (Join-Path $programs 'PhoneController.lnk') 'run' 'Arranca PhoneCon
 New-Shortcut (Join-Path $programs 'PhoneController - Configuracion.lnk') 'settings' 'Configuracion de PhoneController'
 Ok 'Menu Inicio: "PhoneController" y "PhoneController - Configuracion"'
 
+# Arranque automatico: una tarea programada (solo para este usuario, sin administrador) que
+# arranca el agente al iniciar sesion y comprueba cada 5 minutos que siga en marcha. Si algo
+# lo cierra, vuelve solo. Si lo detienes con "stop", respeta la pausa hasta el proximo arranque manual.
+$taskName = 'PhoneController'
 $autostart = Join-Path $startup 'PhoneController.lnk'
+if (Test-Path $autostart) { Remove-Item -Force $autostart }   # sistema anterior (carpeta Inicio)
+$taskOk = $false
 if ($NoAutostart) {
-    if (Test-Path $autostart) { Remove-Item -Force $autostart }
+    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
     Ok 'Sin arranque automatico (-NoAutostart)'
 } else {
-    New-Shortcut $autostart 'run' 'Arranca PhoneController al iniciar sesion'
-    Ok 'Arrancara al iniciar sesion (puedes quitarlo en Administrador de tareas > Aplicaciones de inicio)'
+    try {
+        $user = "$env:USERDOMAIN\$env:USERNAME"
+        $action = New-ScheduledTaskAction -Execute $py.Pythonw -Argument "-I `"$launcherPath`" run --watchdog" -WorkingDirectory $appDir
+        $atLogon = New-ScheduledTaskTrigger -AtLogOn -User $user
+        $every5 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+            -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+        $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $atLogon, $every5 -Settings $settings `
+            -Principal $principal -Description 'Arranca PhoneController y lo vuelve a arrancar si se cierra.' -Force | Out-Null
+        $taskOk = $true
+        Ok 'Arrancara al iniciar sesion y se vigila cada 5 minutos (tarea "PhoneController" del Programador de tareas)'
+    } catch {
+        Warn "No se pudo crear la tarea programada ($($_.Exception.Message)); se usa la carpeta Inicio"
+        New-Shortcut $autostart 'run' 'Arranca PhoneController al iniciar sesion'
+    }
 }
 
 # --- arrancar ---------------------------------------------------------------------------------
@@ -153,7 +186,13 @@ if ($NoStart) {
 }
 
 Step 'Arrancando PhoneController'
-Start-Process -FilePath $py.Pythonw -ArgumentList @('-I', "`"$launcherPath`"", 'run') -WorkingDirectory $appDir
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $base 'detenido')
+if ($taskOk) {
+    # Lo arranca el Programador de tareas: no depende de esta ventana ni de ningun otro programa
+    Start-ScheduledTask -TaskName $taskName
+} else {
+    Start-Process -FilePath $py.Pythonw -ArgumentList @('-I', "`"$launcherPath`"", 'run') -WorkingDirectory $appDir
+}
 $running = $false
 for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Milliseconds 400

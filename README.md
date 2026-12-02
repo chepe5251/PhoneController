@@ -43,8 +43,12 @@ El instalador:
 
 - copia la app a `%LOCALAPPDATA%\PhoneController\app`, sin necesidad de administrador;
 - crea en el menu Inicio los accesos **PhoneController** y **PhoneController - Configuracion**;
-- hace que arranque al iniciar sesion. Si no lo quieres, ejecuta `install.cmd -NoAutostart`;
+- registra la tarea programada **PhoneController** (solo para tu usuario y sin administrador), que arranca el agente al iniciar sesion y **lo vuelve a arrancar en menos de 5 minutos si algo lo cierra**. Funciona tambien con bateria. Si no la quieres, ejecuta `install.cmd -NoAutostart`;
 - arranca el agente y abre la configuracion en el navegador.
+
+Si ejecutas el instalador desde una app empaquetada (por ejemplo, la terminal integrada de una app de
+escritorio), Windows redirige `AppData` a una copia privada de esa app. El instalador lo detecta y se
+vuelve a lanzar en tu sesion normal, para que la instalacion sea real.
 
 Despues conecta el movil por USB y acepta el aviso **"Permitir depuracion USB"**. El panel se abre solo.
 
@@ -124,7 +128,7 @@ python -I launcher.pyw run          # arrancar el agente (con consola, para depu
 python -I launcher.pyw settings     # abrir la configuracion
 python -I launcher.pyw status       # estado del agente y del movil
 python -I launcher.pyw open-phone   # abrir el panel en el movil
-python -I launcher.pyw stop         # detener el agente
+python -I launcher.pyw stop         # detener el agente (el vigilante no lo reanuda hasta que lo arranques tu)
 python -I launcher.pyw claude-hooks status|install|uninstall   # conexion con Claude Code
 python -I launcher.pyw ring         # hacer sonar el movil
 ```

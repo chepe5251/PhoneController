@@ -6,9 +6,20 @@
 [CmdletBinding()]
 param(
     [switch]$Purge,
-    [switch]$Phone
+    [switch]$Phone,
+    [switch]$Outside   # uso interno: ya se esta ejecutando fuera de una app empaquetada
 )
 $ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'outside.ps1')
+if (-not $Outside -and (Test-AppDataVirtualized)) {
+    Write-Host "    !   Ejecutandose dentro de una app empaquetada: se relanza en tu sesion normal..." -ForegroundColor Yellow
+    $forward = @()
+    if ($Purge) { $forward += '-Purge' }
+    if ($Phone) { $forward += '-Phone' }
+    Invoke-Outside -ScriptPath $PSCommandPath -Arguments $forward
+    exit 0
+}
 
 function Step($text) { Write-Host ""; Write-Host "==> $text" -ForegroundColor Cyan }
 function Ok($text) { Write-Host "    OK  $text" -ForegroundColor Green }
@@ -18,6 +29,11 @@ $base = Join-Path $env:LOCALAPPDATA 'PhoneController'
 $appDir = Join-Path $base 'app'
 $configDir = Join-Path $env:APPDATA 'PhoneController'
 $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+
+# Primero el vigilante, para que no vuelva a arrancar el agente mientras se desinstala
+Step 'Quitando el arranque automatico'
+Unregister-ScheduledTask -TaskName 'PhoneController' -Confirm:$false -ErrorAction SilentlyContinue
+Ok 'Tarea programada eliminada'
 
 Step 'Deteniendo PhoneController'
 $port = 8790
