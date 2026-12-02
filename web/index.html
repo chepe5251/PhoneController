@@ -15,64 +15,13 @@
 </head>
 <body>
 <div id="app" class="app">
-  <nav class="nav" id="nav" aria-label="Paginas">
-    <button class="nav-btn" data-page="0" data-icon="home"><span>Inicio</span></button>
-    <button class="nav-btn" data-page="1" data-icon="settings"><span>Control</span></button>
-    <button class="nav-btn" data-page="2" data-icon="mouse"><span>Mando</span></button>
-    <button class="nav-btn" data-page="3" data-icon="cpu"><span>Sistema</span></button>
-    <button class="nav-btn" data-page="4" data-icon="sparkle"><span>Claude</span><i class="nav-badge" id="claudeBadge" hidden></i></button>
-    <button class="nav-btn" data-page="5" data-icon="timer"><span>Enfoque</span></button>
-    <button class="nav-btn" data-page="6" data-icon="tray"><span>Bandeja</span></button>
-  </nav>
+  <nav class="nav" id="nav" aria-label="Paginas"></nav>
 
   <main class="pages" id="pages">
-    <!-- INICIO -->
-    <section class="page page-home" aria-label="Inicio">
-      <div class="home-left">
-        <div class="clock">
-          <div class="time" id="time">--:--</div>
-          <div class="date" id="date"></div>
-        </div>
-        <div class="pills">
-          <span class="pill"><span class="dot" id="connDot"></span><b id="host">PC</b></span>
-          <span class="pill" id="upPill"></span>
-          <span class="pill" id="pcBatPill" hidden></span>
-        </div>
-        <div class="mini setup-mini" id="setupMini" hidden>
-          <span class="setup-icon" data-icon="maximize"></span>
-          <div class="mini-text"><b>Pantalla completa</b><span id="setupText">Toca la pantalla o instala la app</span></div>
-          <button class="chip-mini" id="installChip" data-icon="download" hidden>Instalar</button>
-          <button class="chip-mini" id="fsChip" data-icon="maximize">Activar</button>
-        </div>
-        <div class="mini weather-mini" id="weatherMini" hidden>
-          <span class="wx-icon" id="wxIcon"></span>
-          <div class="mini-text">
-            <b id="wxTemp">--</b>
-            <span id="wxDesc"></span>
-          </div>
-          <div class="wx-days" id="wxDays"></div>
-        </div>
-        <button class="mini media-mini" id="mediaMini" data-goto="1" hidden>
-          <img class="mini-art" id="miniArt" alt="">
-          <div class="mini-text">
-            <b id="miniTitle"></b>
-            <span id="miniArtist"></span>
-          </div>
-          <span class="mini-play" id="miniPlay" data-builtin="media_play_pause"></span>
-        </button>
-      </div>
-      <div class="home-right">
-        <div class="gauges" id="gauges"></div>
-        <button class="claude-strip" id="claudeStrip" data-goto="4">
-          <span class="cs-icon" data-icon="sparkle"></span>
-          <span class="cs-text"><b>Claude Code</b><small id="claudeLine">sin sesiones recientes</small></span>
-          <span class="cs-count" id="claudeCount">0</span>
-        </button>
-      </div>
-    </section>
+    <!-- Las paginas de widgets se crean aqui segun el diseno guardado en el PC -->
 
     <!-- CONTROL -->
-    <section class="page page-control" aria-label="Control">
+    <section class="page page-control" data-page-id="control" data-name="Control" data-page-icon="settings" aria-label="Control">
       <div class="ctl-left">
         <div class="card media-card" id="mediaCard">
           <div class="art-wrap">
@@ -117,7 +66,7 @@
     </section>
 
     <!-- MANDO -->
-    <section class="page page-remote" aria-label="Mando">
+    <section class="page page-remote" data-page-id="remote" data-name="Mando" data-page-icon="mouse" aria-label="Mando">
       <div class="card pad-card">
         <div class="seg" role="tablist">
           <button class="seg-btn active" data-mode="pad" data-icon="mouse">Touchpad</button>
@@ -191,7 +140,7 @@
     </section>
 
     <!-- SISTEMA -->
-    <section class="page page-system" aria-label="Sistema">
+    <section class="page page-system" data-page-id="system" data-name="Sistema" data-page-icon="cpu" aria-label="Sistema">
       <div class="card sys-cpu">
         <div class="card-head"><span data-icon="cpu">CPU</span><small id="cpuName"></small></div>
         <div class="sys-big"><b id="cpuPct">--</b><small id="cpuGhz"></small></div>
@@ -223,7 +172,7 @@
     </section>
 
     <!-- CLAUDE -->
-    <section class="page page-claude" aria-label="Claude Code">
+    <section class="page page-claude" data-page-id="claude" data-name="Claude" data-page-icon="sparkle" aria-label="Claude Code">
       <header class="page-head">
         <span class="ph-icon" data-icon="sparkle"></span>
         <div><h2>Claude Code</h2><p id="claudeSummary">Buscando sesiones…</p></div>
@@ -233,7 +182,7 @@
     </section>
 
     <!-- ENFOQUE -->
-    <section class="page page-focus" aria-label="Enfoque">
+    <section class="page page-focus" data-page-id="focus" data-name="Enfoque" data-page-icon="timer" aria-label="Enfoque">
       <div class="focus-ring">
         <svg viewBox="0 0 200 200" aria-hidden="true">
           <circle class="fr-bg" cx="100" cy="100" r="88"/>
@@ -269,7 +218,7 @@
     </section>
 
     <!-- BANDEJA -->
-    <section class="page page-inbox" aria-label="Bandeja">
+    <section class="page page-inbox" data-page-id="inbox" data-name="Bandeja" data-page-icon="tray" aria-label="Bandeja">
       <div class="card inbox-card">
         <div class="card-head"><span data-icon="tray">Archivos</span><small id="inboxFolder">Descargas\PhoneController</small></div>
         <div class="upload-row">
@@ -292,6 +241,14 @@
   </main>
 </div>
 
+<div hidden id="holder">
+  <div class="card tile setup-mini" id="setupMini" data-w="2" data-h="1" hidden>
+    <span class="setup-icon" data-icon="maximize"></span>
+    <div class="mini-text"><b>Pantalla completa</b><span id="setupText">Toca la pantalla o instala la app</span></div>
+    <button class="chip-mini" id="installChip" data-icon="download" hidden>Instalar</button>
+    <button class="chip-mini" id="fsChip" data-icon="maximize">Activar</button>
+  </div>
+</div>
 <div class="dim" id="dim"></div>
 <div class="ambient" id="ambient" hidden>
   <div class="amb-box" id="ambBox">
@@ -344,6 +301,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/icons.js"></script>
+<script src="/widgets.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

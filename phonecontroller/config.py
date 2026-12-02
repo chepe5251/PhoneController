@@ -12,7 +12,7 @@ import re
 import secrets
 import threading
 
-from . import catalog, keys, paths
+from . import catalog, keys, paths, widgets
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +49,7 @@ DEFAULTS = {
         "pixel_shift": True, "clock_seconds": False, "ambient": True, "ambient_minutes": 5,
     },
     "shortcuts": DEFAULT_SHORTCUTS,
+    "dashboard": widgets.default_dashboard(),
 }
 
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -228,6 +229,11 @@ def validate_section(section, value, current):
         raise ValidationError(f"{section}: formato no valido")
     if section == "shortcuts":
         return validate_shortcuts(value)
+    if section == "dashboard":
+        try:
+            return widgets.validate_dashboard(value)
+        except widgets.LayoutError as exc:
+            raise ValidationError(f"Paginas: {exc}") from None
     out = copy.deepcopy(current)
     if section == "adb":
         for key in ("enabled", "open_panel", "stay_awake"):
@@ -316,7 +322,7 @@ def _merge(defaults, data):
 
 
 class Config:
-    SECTIONS = ("adb", "weather", "claude", "features", "approvals", "alerts", "panel", "shortcuts")
+    SECTIONS = ("adb", "weather", "claude", "features", "approvals", "alerts", "panel", "shortcuts", "dashboard")
 
     def __init__(self, path=None):
         self.path = path or paths.config_file()
@@ -345,7 +351,7 @@ class Config:
         except ValidationError as exc:
             log.error("accesos directos no validos (%s); se usan los de fabrica", exc)
             data["shortcuts"] = validate_shortcuts(DEFAULT_SHORTCUTS)
-        for section in ("adb", "weather", "claude", "features", "approvals", "alerts", "panel"):
+        for section in ("adb", "weather", "claude", "features", "approvals", "alerts", "panel", "dashboard"):
             try:
                 data[section] = validate_section(section, data[section], DEFAULTS[section])
             except ValidationError as exc:

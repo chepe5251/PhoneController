@@ -7,6 +7,7 @@ import time
 from . import __version__, catalog, claude_setup, clipboard, config as config_mod, files, keys, remote, screen, security
 from . import usage as usage_mod
 from . import weather as weather_mod
+from . import widgets as widgets_mod
 from .actions import ActionError, ActionRunner
 from .adb import AdbBridge
 from .alerts import AlertMonitor
@@ -147,6 +148,7 @@ class Agent:
             "shortcuts": self.config.public_shortcuts(),
             "panel": self.config.section("panel"),
             "features": self.config.section("features"),
+            "dashboard": self.config.section("dashboard"),
             "phone": {"adb": bool(adb.get("adb")),
                       "devices": sum(1 for d in adb.get("devices", []) if d.get("ready"))},
         }
@@ -376,6 +378,7 @@ class Agent:
                 "builtins": [{"id": k, "label": v[0], "icon": v[1]} for k, v in catalog.BUILTIN_ACTIONS.items()],
                 "icons": list(catalog.ICONS),
                 "types": list(catalog.SHORTCUT_TYPES),
+                **widgets_mod.catalog_payload(),
             },
             "status": self.status(),
             "claude_hooks": self._hooks,

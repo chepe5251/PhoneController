@@ -5,16 +5,17 @@
   const $ = (id) => document.getElementById(id);
   const icon = window.PCIcons.icon;
   const TOKEN = (document.querySelector('meta[name="pc-token"]') || {}).content || "";
+  const LANG = "es";
+  function tr(text) { return text; }
   const HISTORY = 120;
   const RING = 264;   // 2*pi*42
   const FOCUS_RING = 553; // 2*pi*88
-  const PAGE_REMOTE = 2;
-  const PAGE_SYSTEM = 3;
 
   let state = null;
   let clockOffset = 0;   // hora del PC - hora del movil (ms)
   let failures = 0;
   let current = 0;
+  let currentId = "";
   let eventsAfter = -1;  // ultimo aviso recibido (-1 = todavia no se sabe)
   let bootId = null;     // cambia cuando el agente se reinicia
 
@@ -167,11 +168,13 @@
 
   function setOffline(off) {
     $("offline").hidden = !off;
-    $("connDot").classList.toggle("off", off);
+    document.querySelectorAll(".conn-dot").forEach((d) => d.classList.toggle("off", off));
   }
 
   function render(s) {
-    renderHome(s);
+    if (s.dashboard) applyLayout(s.dashboard);
+    dash.render(s);
+    renderNavBadges(s);
     renderControl(s);
     renderRemote(s);
     renderSystem(s);
@@ -184,20 +187,9 @@
   }
 
   // ---------------------------------------------------------------- reloj
-  function tick() {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    const secs = state && state.panel && state.panel.clock_seconds;
-    const html = hh + '<span class="colon">:</span>' + mm + (secs ? '<span class="sec">' + String(now.getSeconds()).padStart(2, "0") + "</span>" : "");
-    const t = $("time");
-    if (t.innerHTML !== html) t.innerHTML = html;
-    setText($("date"), now.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" }));
-  }
+  function tick() { dash.tick(); }
 
-  // ---------------------------------------------------------------- INICIO
-  let gaugeSig = "";
-  const gaugeEls = {};
+  // ---------------------------------------------------------------- utilidades de widgets
 
   function sparkPath(values) {
     if (!values || values.length < 2) return ["", ""];
@@ -217,123 +209,9 @@
     return [line + "L" + w + " " + h + "L" + x0.toFixed(1) + " " + h + "Z", line];
   }
 
-  function buildGauges(list) {
-    const box = $("gauges");
-    box.innerHTML = list.map((g) =>
-      '<div class="card gauge' + (g.spark ? " has-spark" : "") + '" id="g-' + g.key + '" style="--c:var(--' + g.color + ')">' +
-        '<div class="ring"><div class="ring-in"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="42"/>' +
-        '<circle class="fg" cx="50" cy="50" r="42"/></svg><div class="ring-val"><b>--</b><small>%</small></div></div></div>' +
-        '<div class="g-name">' + g.name + '</div><div class="g-sub">&nbsp;</div>' +
-        (g.spark ? '<svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none"><path class="a"/><path class="l"/></svg>' : "") +
-      "</div>").join("");
-    box.style.gridTemplateColumns = window.matchMedia("(orientation: portrait)").matches ? "" : "repeat(" + list.length + ", minmax(0, 1fr))";
-    list.forEach((g) => {
-      const el = $("g-" + g.key);
-      gaugeEls[g.key] = {
-        fg: el.querySelector(".fg"), val: el.querySelector(".ring-val b"), sub: el.querySelector(".g-sub"),
-        area: el.querySelector(".spark .a"), line: el.querySelector(".spark .l")
-      };
-    });
-  }
-
-  function setGauge(key, pct, sub, hist) {
-    const g = gaugeEls[key];
-    if (!g) return;
-    const p = Math.max(0, Math.min(100, pct || 0));
-    g.fg.style.strokeDashoffset = (RING * (1 - p / 100)).toFixed(1);
-    setText(g.val, pct == null ? "--" : String(Math.round(p)));
-    setText(g.sub, sub || " ");
-    if (g.line && hist) {
-      const [a, l] = sparkPath(hist);
-      g.area.setAttribute("d", a);
-      g.line.setAttribute("d", l);
-    }
-  }
-
   function systemDrive(drives) {
     if (!drives || !drives.length) return null;
     return drives.find((d) => d.name.toUpperCase() === "C:") || drives[0];
-  }
-
-  function renderHome(s) {
-    const sys = s.system || {};
-    setText($("host"), s.host || "PC");
-    const up = $("upPill");
-    const upHtml = icon("clock") + "encendido <b>" + fmtUptime(sys.uptime || 0) + "</b>";
-    if (up.innerHTML !== upHtml) up.innerHTML = upHtml;
-    const bat = sys.battery;
-    const batEl = $("pcBatPill");
-    batEl.hidden = !bat;
-    if (bat) {
-      const html = icon(bat.ac ? "bolt" : "battery") + "<b>" + bat.pct + "%</b>" + (bat.ac ? (bat.charging ? " cargando" : " enchufado") : "");
-      if (batEl.innerHTML !== html) batEl.innerHTML = html;
-    }
-
-    const list = [{ key: "cpu", name: "CPU", color: "cpu", spark: true }, { key: "ram", name: "RAM", color: "ram", spark: true }];
-    if (sys.gpu) list.push({ key: "gpu", name: "GPU", color: "gpu", spark: true });
-    if (systemDrive(sys.drives)) list.push({ key: "disk", name: "Disco", color: "disk", spark: true });
-    const sig = list.map((g) => g.key).join(",") + (window.matchMedia("(orientation: portrait)").matches ? "p" : "l");
-    if (sig !== gaugeSig) { gaugeSig = sig; buildGauges(list); }
-    const h = s.history || {};
-    setGauge("cpu", sys.cpu, sys.ghz ? sys.ghz.toFixed(1) + " GHz" : (sys.threads ? sys.threads + " hilos" : ""), h.cpu);
-    if (sys.mem) setGauge("ram", sys.mem.pct, fmtPair(sys.mem.used, sys.mem.total), h.mem);
-    if (sys.gpu) {
-      const vram = sys.gpu.vram_used != null && sys.gpu.vram_total ? "VRAM " + fmtPair(sys.gpu.vram_used, sys.gpu.vram_total) : "";
-      setGauge("gpu", sys.gpu.pct, vram, h.gpu);
-    }
-    const drive = systemDrive(sys.drives);
-    if (drive) setGauge("disk", drive.pct, fmtBytes(drive.free, 0) + " libres", h.disk);
-
-    // Claude
-    const c = s.claude || {};
-    const strip = $("claudeStrip");
-    strip.hidden = c.enabled === false;
-    const sessions = c.sessions || [];
-    const active = c.active || 0;
-    const attention = c.attention || 0;
-    let line = "sin sesiones recientes";
-    if (sessions.length) {
-      const parts = [];
-      if (active) parts.push(active + (active === 1 ? " trabajando" : " trabajando"));
-      const blocked = sessions.filter((x) => x.state === "blocked").length;
-      const waiting = sessions.filter((x) => x.state === "waiting").length;
-      if (blocked) parts.push(blocked + " necesita" + (blocked === 1 ? "" : "n") + " atencion");
-      if (waiting) parts.push(waiting + " te espera" + (waiting === 1 ? "" : "n"));
-      line = parts.join(" · ") || sessions.length + " recientes";
-    }
-    setText($("claudeLine"), line);
-    setText($("claudeCount"), String(active));
-    strip.classList.toggle("busy", active > 0);
-    $("claudeBadge").hidden = !attention;
-
-    // clima
-    const w = s.weather;
-    $("weatherMini").hidden = !w;
-    if (w) {
-      const [ic, desc] = wx(w.code, w.is_day);
-      const unit = w.units === "fahrenheit" ? "°F" : "°";
-      const iconHtml = icon(ic);
-      if ($("wxIcon").innerHTML !== iconHtml) $("wxIcon").innerHTML = iconHtml;
-      setText($("wxTemp"), w.temp == null ? "--" : Math.round(w.temp) + unit);
-      setText($("wxDesc"), desc + (w.place ? " · " + w.place.split(",")[0] : ""));
-      const days = (w.days || []).slice(1, 4).map((d) => {
-        const date = new Date(d.date + "T12:00:00");
-        return '<div class="wx-day">' + esc(date.toLocaleDateString("es", { weekday: "short" }).replace(".", "")) +
-          icon(wx(d.code, true)[0]) + "<b>" + Math.round(d.max) + "°</b>" + Math.round(d.min) + "°</div>";
-      }).join("");
-      if ($("wxDays").innerHTML !== days) $("wxDays").innerHTML = days;
-    }
-
-    // musica (mini)
-    const m = s.media;
-    $("mediaMini").hidden = !m;
-    if (m) {
-      setText($("miniTitle"), m.title);
-      setText($("miniArtist"), [m.artist, m.app].filter(Boolean).join(" · "));
-      setArt($("miniArt"), m.art);
-      const playIcon = icon(m.status === "playing" ? "pause" : "play");
-      if ($("miniPlay").innerHTML !== playIcon) $("miniPlay").innerHTML = playIcon;
-    }
   }
 
   function wx(code, day) {
@@ -421,10 +299,7 @@
     if (sig !== shortcutSig) {
       shortcutSig = sig;
       $("shortcuts").innerHTML = list.length
-        ? list.map((x) => x.confirm
-          ? '<button class="sc confirm" data-hold="' + esc(x.id) + '">' + icon(x.icon) + "<span>" + esc(x.label) +
-            '</span><small class="hold-hint">mantener</small></button>'
-          : '<button class="sc" data-sc="' + esc(x.id) + '">' + icon(x.icon) + "<span>" + esc(x.label) + "</span></button>").join("")
+        ? list.map(shortcutButton).join("")
         : '<div class="empty">No hay accesos directos. Anadelos desde la configuracion del PC.</div>';
     }
   }
@@ -495,7 +370,7 @@
     const h = s.history || {};
     const peak = Math.max(0, ...(h.rx || [0]), ...(h.tx || [0]));
     setText($("netPeak"), "max " + fmtRate(peak));
-    if (current === PAGE_SYSTEM) drawNet();
+    if (currentId === "system") drawNet();
 
     const procs = s.procs || [];
     const watchedNames = new Set((s.watches || []).map((w) => w.name));
@@ -682,6 +557,8 @@
   const EVENT_ICON = { claude: "sparkle", process: "check", alert: "bolt", ring: "phone", file: "download", github: "pr" };
 
   function showEvent(e) {
+    recent.unshift(e);
+    if (recent.length > 20) recent.pop();
     const f = (state && state.features) || {};
     if (e.kind === "claude" && f.claude_alerts === false) return;
     if (e.kind === "ring") { startRing(); return; }
@@ -1159,7 +1036,7 @@
   }
 
   function updateLive() {
-    const active = live && remoteMode === "screen" && current === PAGE_REMOTE && document.visibilityState === "visible";
+    const active = live && remoteMode === "screen" && currentId === "remote" && document.visibilityState === "visible";
     if (active && !liveTimer) {
       liveTimer = setInterval(refreshScreen, 1300);
       refreshScreen();
@@ -1206,7 +1083,6 @@
   window.addEventListener("resize", placeCursor);
 
   // ---------------------------------------------------------------- BANDEJA
-  const PAGE_INBOX = 6;
   let filesSig = "";
   let notesSig = "";
   let inboxLoaded = 0;
@@ -1343,7 +1219,7 @@
     } catch (err) { toast(err.message, true); }
   });
 
-  setInterval(() => { if (current === PAGE_INBOX && document.visibilityState === "visible") loadInbox(); }, 15000);
+  setInterval(() => { if (currentId === "inbox" && document.visibilityState === "visible") loadInbox(); }, 15000);
 
   // ---------------------------------------------------------------- reloj ambiente
   let lastTouch = Date.now();
@@ -1545,21 +1421,69 @@
 
   // ---------------------------------------------------------------- navegacion
   const pagesEl = $("pages");
-  const navBtns = Array.from(document.querySelectorAll(".nav-btn"));
+  let pageEls = [];      // paginas visibles, en orden
+  let navBtns = [];
+  let layoutKey = "";
+
+  function visiblePages() {
+    return Array.from(pagesEl.children).filter((p) => p.classList.contains("page") && !p.hidden);
+  }
+
+  function applyLayout(layout) {
+    const key = JSON.stringify([layout.pages, layout.builtin]);
+    if (key === layoutKey) return;
+    const keepId = currentId;
+    layoutKey = key;
+    store.set("layout", layout);
+    dash.build(layout, pagesEl);
+    // paginas integradas: visibles y en el orden elegido, despues de las de widgets
+    const builtin = layout.builtin || [];
+    pagesEl.querySelectorAll("section.page[data-page-id]:not(.page-dash)").forEach((sec) => {
+      sec.hidden = builtin.indexOf(sec.dataset.pageId) < 0;
+    });
+    builtin.forEach((id) => {
+      const sec = pagesEl.querySelector('section.page[data-page-id="' + id + '"]');
+      if (sec) pagesEl.appendChild(sec);
+    });
+    pageEls = visiblePages();
+    const nav = $("nav");
+    nav.innerHTML = pageEls.map((p, i) => '<button class="nav-btn" data-page="' + i + '" data-icon="' + esc(p.dataset.pageIcon || "home") +
+      '"><span>' + esc(tr(p.dataset.name || "")) + "</span>" + (p.dataset.pageId === "claude" ? '<i class="nav-badge" id="claudeBadge" hidden></i>' : "") + "</button>").join("");
+    hydrateIcons(nav);
+    navBtns = Array.from(nav.querySelectorAll(".nav-btn"));
+    nav.style.setProperty("--n", navBtns.length);
+    const idx = Math.max(0, pageEls.findIndex((p) => p.dataset.pageId === keepId));
+    current = -1;
+    requestAnimationFrame(() => goTo(keepId ? idx : initialPage(), false));
+  }
+
+  function renderNavBadges(s) {
+    const badge = $("claudeBadge");
+    if (badge) badge.hidden = !((s.claude || {}).attention || (s.approvals || []).length);
+  }
 
   function goTo(i, smooth) {
-    i = Math.max(0, Math.min(navBtns.length - 1, i));
+    if (!pageEls.length) return;
+    i = Math.max(0, Math.min(pageEls.length - 1, i));
     pagesEl.scrollTo({ left: i * pagesEl.clientWidth, behavior: smooth === false ? "auto" : "smooth" });
     setPage(i);
   }
 
+  function goToId(id) {
+    const i = pageEls.findIndex((p) => p.dataset.pageId === id);
+    if (i >= 0) goTo(i);
+  }
+
   function setPage(i) {
-    if (i === current && navBtns[i].classList.contains("active")) return;
+    if (i === current && navBtns[i] && navBtns[i].classList.contains("active")) return;
     current = i;
+    currentId = pageEls[i] ? pageEls[i].dataset.pageId : "";
     navBtns.forEach((b, j) => b.classList.toggle("active", j === i));
-    store.set("page", i);
-    if (i === PAGE_SYSTEM) drawNet();
-    if (i === PAGE_INBOX && Date.now() - inboxLoaded > 3000) loadInbox();
+    store.set("pageId", currentId);
+    dash.setVisiblePage(pageEls[i]);
+    if (currentId === "system") drawNet();
+    if (currentId === "inbox" && Date.now() - inboxLoaded > 3000) loadInbox();
+    if (state && currentId.indexOf("dash:") === 0) dash.render(state);
     updateLive();
   }
 
@@ -1570,7 +1494,6 @@
 
   window.addEventListener("resize", () => {
     goTo(current, false);
-    gaugeSig = "";
     if (state) render(state);
   });
 
@@ -1588,17 +1511,18 @@
   }
 
   document.addEventListener("click", (e) => {
-    const el = e.target.closest("[data-builtin],[data-sc],[data-goto],[data-page]");
+    const el = e.target.closest("[data-builtin],[data-sc],[data-goto],[data-goto-id],[data-page]");
     if (!el) return;
     if (el.dataset.builtin) { e.preventDefault(); runAction({ builtin: el.dataset.builtin }, el, false); return; }
     if (el.dataset.sc) { runAction({ id: el.dataset.sc }, el, true); return; }
+    if (el.dataset.gotoId) { goToId(el.dataset.gotoId); return; }
     if (el.dataset.goto) { goTo(+el.dataset.goto); return; }
     if (el.dataset.page) { vibrate(8); goTo(+el.dataset.page); }
   });
 
   // Acciones peligrosas (suspender, reiniciar, apagar): mantener pulsado 1,2 s
   let scHoldTimer = null;
-  $("shortcuts").addEventListener("pointerdown", (e) => {
+  document.addEventListener("pointerdown", (e) => {
     const b = e.target.closest("[data-hold]");
     if (!b) return;
     b.classList.add("holding");
@@ -1614,12 +1538,11 @@
     if (scHoldTimer) { clearTimeout(scHoldTimer); scHoldTimer = null; }
     if (b && b.classList.contains("holding")) { b.classList.remove("holding"); toast("Manten pulsado para confirmar"); }
   };
-  $("shortcuts").addEventListener("pointerup", cancelHold);
-  $("shortcuts").addEventListener("pointerleave", cancelHold, true);
-  $("shortcuts").addEventListener("pointercancel", cancelHold);
+  document.addEventListener("pointerup", cancelHold);
+  document.addEventListener("pointercancel", cancelHold);
 
   // Procesos: tocar uno para que avise cuando termine
-  $("procs").addEventListener("click", async (e) => {
+  document.addEventListener("click", async (e) => {
     const row = e.target.closest("[data-proc]");
     if (!row) return;
     const name = row.dataset.proc;
@@ -1735,17 +1658,47 @@
   }
 
   // ---------------------------------------------------------------- arranque
-  function pageFromUrl() {
-    const m = /[?#&]p=(\d)/.exec(location.search + location.hash);
-    return m ? +m[1] : null;
+  function initialPage() {
+    const src = location.search + location.hash;
+    const m = /[?#&]p=(\d+)/.exec(src);
+    if (m) return +m[1];
+    const id = /[?#&]page=([\w:-]+)/.exec(src);
+    const want = id ? id[1] : store.get("pageId", "");
+    const i = pageEls.findIndex((p) => p.dataset.pageId === want);
+    return i >= 0 ? i : 0;
   }
-  window.addEventListener("hashchange", () => { const p = pageFromUrl(); if (p != null) goTo(p); });
+  window.addEventListener("hashchange", () => goTo(initialPage()));
+
+  // ---------------------------------------------------------------- motor de widgets
+  const recent = [];
+  function shortcutButton(x) {
+    return x.confirm
+      ? '<button class="sc confirm" data-hold="' + esc(x.id) + '">' + icon(x.icon) + "<span>" + esc(x.label) + '</span><small class="hold-hint">' + tr("mantener") + "</small></button>"
+      : '<button class="sc" data-sc="' + esc(x.id) + '">' + icon(x.icon) + "<span>" + esc(x.label) + "</span></button>";
+  }
+  function stateLabel(st) { return tr((STATES[st] || STATES.idle)[0]); }
+  function allSessions(s) {
+    const claude = ((s.claude || {}).sessions || []).map((x) => Object.assign({ source: "Claude" }, x,
+      { tool_label: x.state === "tool" ? tr("Usando") + " " + (x.tool || "") : null }));
+    const codex = ((s.codex || {}).sessions || []).map((x) => Object.assign({ source: "Codex" }, x));
+    return claude.concat(codex).sort((a, b) => a.age - b.age);
+  }
+  const dash = window.PCDash({
+    icon: icon, esc: esc, setText: setText, setIcon: setIcon, hydrate: hydrateIcons, sparkPath: sparkPath,
+    fmtPair: fmtPair, fmtBytes: fmtBytes, fmtRate: fmtRate, fmtUptime: fmtUptime, fmtHM: fmtHM, systemDrive: systemDrive,
+    wx: wx, api: api, toast: toast, vibrate: vibrate, token: TOKEN, tr: tr, lang: LANG,
+    clockOffset: () => clockOffset, shortcutButton: shortcutButton, allSessions: allSessions, stateLabel: stateLabel,
+    recentEvents: () => recent,
+    focus: {
+      toggle: () => focusToggle(),
+      info: () => ({ time: fmtDur(Math.ceil(focusRemaining())), running: focus.running,
+        mode: focus.done ? tr("Tiempo") : focus.kind === "break" ? tr("Descanso") : tr("Enfoque") })
+    }
+  });
 
   hydrateIcons(document);
-  const fromUrl = pageFromUrl();
-  const initial = Math.max(0, Math.min(navBtns.length - 1, fromUrl != null ? fromUrl : store.get("page", 0)));
-  current = -1;
-  requestAnimationFrame(() => goTo(initial, false));
+  const savedLayout = store.get("layout", null);
+  if (savedLayout && savedLayout.pages) applyLayout(savedLayout);
   tick();
   focusTick();
   updateChips();

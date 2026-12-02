@@ -101,6 +101,7 @@
     $("dimVal").textContent = draft.panel.dim_level;
     renderPlace();
     renderShortcuts();
+    renderLayout();
   }
 
   function changed() {
@@ -186,16 +187,22 @@
   });
 
   function openIconMenu(btn, i) {
+    iconMenu(btn, catalog.icons, draft.shortcuts[i].icon, (name) => {
+      draft.shortcuts[i].icon = name;
+      renderShortcuts();
+    });
+  }
+  function iconMenu(btn, names, current, onPick) {
     closeIconMenu();
     const menu = document.createElement("div");
     menu.className = "icon-menu";
-    menu.innerHTML = catalog.icons.map((n) => '<button data-name="' + n + '" title="' + n + '"' + (n === draft.shortcuts[i].icon ? ' class="sel"' : "") + ">" + icon(n) + "</button>").join("");
+    menu.innerHTML = names.map((n) => '<button data-name="' + n + '" title="' + n + '"' + (n === current ? ' class="sel"' : "") + ">" + icon(n) + "</button>").join("");
     menu.addEventListener("click", (e) => {
       const b = e.target.closest("[data-name]");
       if (!b) return;
-      draft.shortcuts[i].icon = b.dataset.name;
+      e.stopPropagation();
       closeIconMenu();
-      renderShortcuts();
+      onPick(b.dataset.name);
       changed();
     });
     btn.parentNode.appendChild(menu);
@@ -210,6 +217,338 @@
     const rows = $("shortcutList").querySelectorAll(".sc-row");
     const last = rows[rows.length - 1];
     if (last) { last.scrollIntoView({ behavior: "smooth", block: "center" }); last.querySelector('[data-k="label"]').select(); }
+  });
+
+  // ------------------------------------------------------------ paginas y widgets
+  let selPage = 0;
+  let selWidget = -1;
+  let dragFrom = -1;
+
+  function dash() { return draft.dashboard; }
+  function curPage() {
+    const d = dash();
+    selPage = Math.max(0, Math.min(d.pages.length - 1, selPage));
+    return d.pages[selPage];
+  }
+  function sizeOf(size) {
+    const m = /^(\d)x(\d)$/.exec(size || "");
+    return m ? [m[1], m[2]] : ["1", "1"];
+  }
+  function widgetDef(type) {
+    return catalog.widgets[type] || { name: type, icon: "star", sizes: ["1x1"], params: {} };
+  }
+
+  function previewHtml(widgets, opts) {
+    return widgets.map((w, i) => {
+      const def = widgetDef(w.type);
+      const wh = sizeOf(w.size);
+      const label = w.type === "label" && w.params && w.params.text ? w.params.text : def.name;
+      return '<div class="pv-tile' + (opts.sel === i ? " sel" : "") + '" data-w="' + wh[0] + '" data-h="' + wh[1] + '"' +
+        (opts.interactive ? ' data-pv="' + i + '" draggable="true" title="' + esc(def.name + " · " + w.size) + '"' : "") + ">" +
+        icon(def.icon) + (opts.mini ? "" : "<span>" + esc(label) + "</span><small>" + esc(w.size) + "</small>") + "</div>";
+    }).join("");
+  }
+
+  function renderLayout() {
+    if (!draft.dashboard) return;
+    renderTemplates();
+    renderPageTabs();
+    renderPageEdit();
+    renderPreview();
+    renderWidgetList();
+    renderPalette();
+    renderBuiltins();
+    renderNavOrder();
+  }
+
+  function renderNavOrder() {
+    const d = dash();
+    const names = d.pages.map((p) => p.name || "?").concat(d.builtin.map((b) => catalog.builtin_info[b].name));
+    $("navOrder").textContent = "En el movil: " + names.join(" · ");
+  }
+
+  function renderTemplates() {
+    const d = dash();
+    $("tplList").innerHTML = Object.keys(catalog.templates).map((k) => {
+      const t = catalog.templates[k];
+      const tooMany = d.pages.length + t.pages.length > catalog.max_pages;
+      return '<div class="tpl' + (d.template === k ? " active" : "") + '">' +
+        '<div class="pv mini">' + previewHtml(t.pages[0].widgets, { mini: true }) + "</div>" +
+        "<b>" + esc(t.name) + "</b><small>" + esc(t.description) + (t.pages.length > 1 ? " · " + t.pages.length + " paginas" : "") + "</small>" +
+        '<div class="tpl-btns"><button class="btn" data-tpl="' + k + '" data-mode="use" title="Reemplaza tus paginas de widgets">Usar</button>' +
+        '<button class="btn" data-tpl="' + k + '" data-mode="add" title="' + (tooMany ? "Maximo " + catalog.max_pages + " paginas" : "Anade sus paginas a las tuyas") + '"' +
+        (tooMany ? " disabled" : "") + ">Anadir</button></div></div>";
+    }).join("");
+  }
+  $("tplList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-tpl]");
+    if (!b) return;
+    const key = b.dataset.tpl;
+    const t = catalog.templates[key];
+    const d = dash();
+    if (b.dataset.mode === "use") {
+      if (!confirm("Tus paginas de widgets se reemplazaran por la plantilla «" + t.name + "». ¿Continuar?")) return;
+      d.pages = clone(t.pages);
+      d.template = key;
+      selPage = 0;
+    } else {
+      selPage = d.pages.length;
+      d.pages = d.pages.concat(clone(t.pages));
+    }
+    selWidget = -1;
+    renderLayout();
+    changed();
+  });
+
+  function renderPageTabs() {
+    const d = dash();
+    $("pageTabs").innerHTML = d.pages.map((p, i) =>
+      '<button class="ptab' + (i === selPage ? " sel" : "") + '" data-ptab="' + i + '">' + icon(p.icon) +
+      "<span>" + esc(p.name || "Sin nombre") + "</span><small>" + p.widgets.length + "</small></button>").join("") +
+      '<button class="ptab add" data-ptab="add"' + (d.pages.length >= catalog.max_pages ? ' disabled title="Maximo ' + catalog.max_pages + ' paginas"' : "") +
+      ">" + icon("plus") + "<span>Pagina</span></button>";
+  }
+  $("pageTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ptab]");
+    if (!b || b.disabled) return;
+    const d = dash();
+    if (b.dataset.ptab === "add") {
+      d.pages.push({ name: "Pagina " + (d.pages.length + 1), icon: "star", widgets: [] });
+      selPage = d.pages.length - 1;
+      changed();
+    } else {
+      selPage = +b.dataset.ptab;
+    }
+    selWidget = -1;
+    renderLayout();
+    if (b.dataset.ptab === "add") $("pageName").select();
+  });
+
+  function renderPageEdit() {
+    const d = dash();
+    const p = curPage();
+    $("pageEdit").innerHTML =
+      '<div class="icon-pick"><button class="icon-btn" id="pageIcon" title="Icono de la pagina">' + icon(p.icon) + "</button></div>" +
+      '<input type="text" id="pageName" maxlength="20" value="' + esc(p.name) + '" placeholder="Nombre de la pagina">' +
+      '<button class="btn icon" data-pact="left" title="Mover antes"' + (selPage === 0 ? " disabled" : "") + ">" + icon("left") + "</button>" +
+      '<button class="btn icon" data-pact="right" title="Mover despues"' + (selPage === d.pages.length - 1 ? " disabled" : "") + ">" + icon("right") + "</button>" +
+      '<button class="btn icon danger" data-pact="del" title="Eliminar la pagina"' + (d.pages.length === 1 ? " disabled" : "") + ">" + icon("trash") + "</button>";
+  }
+  $("pageEdit").addEventListener("input", (e) => {
+    if (e.target.id !== "pageName") return;
+    curPage().name = e.target.value;
+    renderPageTabs();
+    renderNavOrder();
+    changed();
+  });
+  $("pageEdit").addEventListener("click", (e) => {
+    const pick = e.target.closest("#pageIcon");
+    if (pick) {
+      e.stopPropagation();
+      iconMenu(pick, catalog.page_icons, curPage().icon, (name) => { curPage().icon = name; renderLayout(); });
+      return;
+    }
+    const b = e.target.closest("[data-pact]");
+    if (!b) return;
+    const pages = dash().pages;
+    const i = selPage;
+    if (b.dataset.pact === "del") {
+      if (pages[i].widgets.length && !confirm("¿Eliminar la pagina «" + pages[i].name + "» y sus " + pages[i].widgets.length + " widgets?")) return;
+      pages.splice(i, 1);
+      selPage = Math.max(0, i - 1);
+    } else if (b.dataset.pact === "left" && i > 0) {
+      pages.splice(i - 1, 0, pages.splice(i, 1)[0]);
+      selPage = i - 1;
+    } else if (b.dataset.pact === "right" && i < pages.length - 1) {
+      pages.splice(i + 1, 0, pages.splice(i, 1)[0]);
+      selPage = i + 1;
+    }
+    selWidget = -1;
+    renderLayout();
+    changed();
+  });
+
+  function renderPreview() {
+    const p = curPage();
+    $("dashPreview").innerHTML = '<div class="pv-screen" aria-hidden="true"><span>pantalla</span></div>' +
+      (p.widgets.length ? previewHtml(p.widgets, { interactive: true, sel: selWidget })
+        : '<div class="pv-empty">Pagina vacia: anade widgets con el boton de abajo o usa una plantilla</div>');
+  }
+  function selectWidget(i, scroll) {
+    selWidget = i;
+    $("dashPreview").querySelectorAll(".pv-tile").forEach((t) => t.classList.toggle("sel", +t.dataset.pv === i));
+    $("wList").querySelectorAll(".wrow").forEach((r) => r.classList.toggle("sel", +r.dataset.wrow === i));
+    const row = $("wList").querySelector('[data-wrow="' + i + '"]');
+    if (scroll && row) row.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function moveWidget(from, to) {
+    const list = curPage().widgets;
+    if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return;
+    list.splice(to, 0, list.splice(from, 1)[0]);
+    selWidget = to;
+    renderPreview();
+    renderWidgetList();
+    changed();
+  }
+  $("dashPreview").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-pv]");
+    if (t) selectWidget(+t.dataset.pv, true);
+  });
+  $("dashPreview").addEventListener("dragstart", (e) => {
+    const t = e.target.closest("[data-pv]");
+    if (!t) return;
+    dragFrom = +t.dataset.pv;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(dragFrom));
+    t.classList.add("dragging");
+  });
+  $("dashPreview").addEventListener("dragover", (e) => {
+    const t = e.target.closest("[data-pv]");
+    if (!t || dragFrom < 0) return;
+    e.preventDefault();
+    $("dashPreview").querySelectorAll(".drop").forEach((x) => x.classList.remove("drop"));
+    if (+t.dataset.pv !== dragFrom) t.classList.add("drop");
+  });
+  $("dashPreview").addEventListener("drop", (e) => {
+    const t = e.target.closest("[data-pv]");
+    if (!t || dragFrom < 0) return;
+    e.preventDefault();
+    moveWidget(dragFrom, +t.dataset.pv);
+    dragFrom = -1;
+  });
+  $("dashPreview").addEventListener("dragend", () => {
+    dragFrom = -1;
+    $("dashPreview").querySelectorAll(".drop, .dragging").forEach((x) => x.classList.remove("drop", "dragging"));
+  });
+
+  function paramEditor(w, i) {
+    const params = widgetDef(w.type).params || {};
+    const vals = w.params || {};
+    return Object.keys(params).map((k) => {
+      const kind = params[k];
+      const v = vals[k] || "";
+      if (kind === "shortcut") {
+        const opts = draft.shortcuts.filter((s) => s.id).map((s) =>
+          '<option value="' + esc(s.id) + '"' + (s.id === v ? " selected" : "") + ">" + esc(s.label) + "</option>").join("");
+        return '<select data-wi="' + i + '" data-p="' + k + '" title="Acceso directo (guarda antes los accesos nuevos)"><option value="">Elige un acceso…</option>' + opts + "</select>";
+      }
+      const ph = kind === "zones" ? "Europe/Madrid, America/New_York, Asia/Tokyo" : "Texto a mostrar";
+      return '<input type="text" data-wi="' + i + '" data-p="' + k + '" maxlength="' + (kind === "zones" ? 240 : 80) +
+        '" value="' + esc(v) + '" placeholder="' + ph + '">';
+    }).join("");
+  }
+
+  function renderWidgetList() {
+    const list = curPage().widgets;
+    $("wList").innerHTML = list.map((w, i) => {
+      const def = widgetDef(w.type);
+      return '<div class="wrow' + (i === selWidget ? " sel" : "") + '" data-wrow="' + i + '">' +
+        '<span class="wr-ic">' + icon(def.icon) + "</span><b>" + esc(def.name) + "</b>" +
+        '<select data-wi="' + i + '" data-k="size" title="Tamano: columnas x filas">' +
+          def.sizes.map((s) => "<option" + (s === w.size ? " selected" : "") + ">" + s + "</option>").join("") + "</select>" +
+        '<div class="wr-params">' + paramEditor(w, i) + "</div>" +
+        '<div class="btns">' +
+          '<button class="btn icon" data-wact="up" data-wi="' + i + '" title="Antes"' + (i === 0 ? " disabled" : "") + ">" + icon("up") + "</button>" +
+          '<button class="btn icon" data-wact="down" data-wi="' + i + '" title="Despues"' + (i === list.length - 1 ? " disabled" : "") + ">" + icon("down") + "</button>" +
+          '<button class="btn icon danger" data-wact="del" data-wi="' + i + '" title="Quitar">' + icon("x") + "</button>" +
+        "</div></div>";
+    }).join("");
+    $("widgetCount").textContent = list.length + " de " + catalog.max_widgets + " widgets en esta pagina";
+  }
+  function setWidgetValue(el) {
+    const w = curPage().widgets[+el.dataset.wi];
+    if (!w) return;
+    if (el.dataset.k === "size") w.size = el.value;
+    else if (el.dataset.p) { w.params = w.params || {}; w.params[el.dataset.p] = el.value; }
+    renderPreview();
+    changed();
+  }
+  $("wList").addEventListener("input", (e) => { if (e.target.matches("input[data-wi]")) setWidgetValue(e.target); });
+  $("wList").addEventListener("change", (e) => { if (e.target.matches("select[data-wi]")) setWidgetValue(e.target); });
+  $("wList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-wact]");
+    if (!b) {
+      const row = e.target.closest("[data-wrow]");
+      if (row && !e.target.closest("input, select")) selectWidget(+row.dataset.wrow, false);
+      return;
+    }
+    const i = +b.dataset.wi;
+    if (b.dataset.wact === "del") {
+      curPage().widgets.splice(i, 1);
+      selWidget = -1;
+      renderLayout();
+      changed();
+    } else {
+      moveWidget(i, b.dataset.wact === "up" ? i - 1 : i + 1);
+    }
+  });
+
+  function renderPalette() {
+    const full = curPage().widgets.length >= catalog.max_widgets;
+    $("palette").innerHTML = Object.keys(catalog.widgets).map((k) => {
+      const w = catalog.widgets[k];
+      return '<button class="pal" data-add="' + k + '"' + (full ? " disabled" : "") + ">" + icon(w.icon) +
+        "<span>" + esc(w.name) + "</span><small>" + w.sizes.join(" · ") + "</small></button>";
+    }).join("");
+  }
+  $("palette").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-add]");
+    if (!b || b.disabled) return;
+    const def = widgetDef(b.dataset.add);
+    const w = { type: b.dataset.add, size: def.sizes[0] };
+    const params = {};
+    Object.keys(def.params || {}).forEach((k) => {
+      const kind = def.params[k];
+      const first = draft.shortcuts.find((s) => s.id);
+      params[k] = kind === "text" ? "Mi panel" : kind === "shortcut" && first ? first.id : "";
+    });
+    if (Object.keys(params).length) w.params = params;
+    curPage().widgets.push(w);
+    selWidget = curPage().widgets.length - 1;
+    renderLayout();
+    changed();
+    const row = $("wList").querySelector('[data-wrow="' + selWidget + '"]');
+    if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+
+  function renderBuiltins() {
+    const d = dash();
+    const info = catalog.builtin_info;
+    const order = d.builtin.concat(catalog.builtin_pages.filter((b) => d.builtin.indexOf(b) < 0));
+    $("builtinList").innerHTML = order.map((b) => {
+      const j = d.builtin.indexOf(b);
+      const on = j >= 0;
+      return '<div class="brow' + (on ? "" : " off") + '">' +
+        '<label class="toggle"><input type="checkbox" data-bpage="' + b + '"' + (on ? " checked" : "") + ">" +
+        '<span class="br-ic">' + icon(info[b].icon) + "</span><span><b>" + esc(info[b].name) + "</b><small>" + esc(info[b].description) + "</small></span></label>" +
+        '<div class="btns">' +
+          '<button class="btn icon" data-bact="up" data-b="' + b + '" title="Antes"' + (!on || j === 0 ? " disabled" : "") + ">" + icon("up") + "</button>" +
+          '<button class="btn icon" data-bact="down" data-b="' + b + '" title="Despues"' + (!on || j === d.builtin.length - 1 ? " disabled" : "") + ">" + icon("down") + "</button>" +
+        "</div></div>";
+    }).join("");
+  }
+  $("builtinList").addEventListener("change", (e) => {
+    const el = e.target.closest("[data-bpage]");
+    if (!el) return;
+    const list = dash().builtin;
+    const i = list.indexOf(el.dataset.bpage);
+    if (el.checked && i < 0) list.push(el.dataset.bpage);
+    if (!el.checked && i >= 0) list.splice(i, 1);
+    renderBuiltins();
+    renderNavOrder();
+    changed();
+  });
+  $("builtinList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-bact]");
+    if (!b) return;
+    const list = dash().builtin;
+    const i = list.indexOf(b.dataset.b);
+    const j = b.dataset.bact === "up" ? i - 1 : i + 1;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    list.splice(j, 0, list.splice(i, 1)[0]);
+    renderBuiltins();
+    renderNavOrder();
+    changed();
   });
 
   // ------------------------------------------------------------ clima
