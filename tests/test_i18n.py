@@ -112,6 +112,13 @@ class DictionaryTests(unittest.TestCase):
         missing = [n for n in names if n not in SAME and not has_entry(self.d, self.patterns, n)]
         self.assertEqual(missing, [])
 
+    def test_claude_requests_are_shown_verbatim(self):
+        # Lo que pide Claude (comandos, rutas, textos) nunca pasa por el traductor
+        lines = [ln for ln in (WEB / "app.js").read_text(encoding="utf-8").splitlines() if "esc(f.text)" in ln]
+        self.assertGreaterEqual(len(lines), 3)
+        for ln in lines:
+            self.assertTrue('translate="no"' in ln or "<pre" in ln, ln.strip())
+
     def test_markup_built_in_js_is_translated(self):
         attr = re.compile(r'(?:title|aria-label|placeholder|alt)="([^"\'+<>]*[A-Za-z][^"\'+<>]*)"')
         text = re.compile(r'>([^<>"\'+{}]*[A-Za-zÁÉÍÓÚáéíóúñ]{2}[^<>"\'+{}]*)<')

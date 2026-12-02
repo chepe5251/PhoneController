@@ -604,8 +604,8 @@
       const cls = f.kind === "code" ? "" : " " + f.kind;
       return '<div class="ap-field">' + label + '<pre class="ap-code' + cls + '">' + esc(f.text) + "</pre></div>";
     }
-    if (f.kind === "path") return '<div class="ap-field">' + label + '<div class="ap-path">' + esc(f.text) + "</div></div>";
-    return '<div class="ap-field">' + label + "<p>" + esc(f.text) + "</p></div>";
+    if (f.kind === "path") return '<div class="ap-field">' + label + '<div class="ap-path" translate="no">' + esc(f.text) + "</div></div>";
+    return '<div class="ap-field">' + label + '<p translate="no">' + esc(f.text) + "</p></div>";
   }
 
   function renderApprovals(s) {
